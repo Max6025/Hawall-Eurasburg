@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HA Wall Eurasburg – Live-Ansicht</title>
+<link rel="icon" href="/shared/marke.png">
+<!--
+  Die Live-Ansicht am Handy.
+
+  Die Anzeige rechnet alles in Anteilen des Fensters (vh, vw) und ist fuer 1280 x 854 gebaut.
+  In einem Handyfenster von 390 x 800 kaeme dabei ein Raster aus vier 90 px schmalen, 110 px
+  hohen Spalten heraus -- mit Schrift, die fuer die Hoehe passt und in der Breite nicht.
+
+  Deshalb laeuft die Anzeige hier in einem Rahmen, der GENAU so gross ist wie das Panel, und
+  wird als Ganzes auf den Bildschirm verkleinert. Sie sieht damit aus wie auf der Wand, nur
+  kleiner, und laesst sich genauso bedienen. Quer gehalten fuellt sie die Hoehe.
+
+  dashboard.html leitet hierher um (siehe dort im Kopf), sobald sie in einem schmalen oder
+  flachen Fenster OHNE Rahmen geladen wird.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #050506; color: #d5d8df;
+    font-family: 'Segoe UI', -apple-system, Roboto, Arial, sans-serif; overflow-x: hidden; }
+  .kopf { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 12px; min-height: 44px; box-sizing: border-box; }
+  .kopf a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.9rem; border-radius: 999px;
+    background: #17181c; border: 1px solid rgba(255,255,255,0.12); color: #fff; text-decoration: none;
+    font-size: 0.88rem; font-weight: 600; }
+  .kopf span { font-size: 0.95rem; font-weight: 600; }
+  .halter { position: relative; margin: 0 auto; overflow: hidden; background: #000; }
+  .halter iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; display: block; }
+  .hinweis { font-size: 0.82rem; line-height: 1.5; color: #8a8b91; padding: 0.9rem 14px; margin: 0; text-align: center; }
+  /* Quer: nur die Anzeige. Kopf und Hinweis naehmen ihr die Hoehe -- zurueck geht es mit der
+     Zurueck-Taste des Handys oder indem man es wieder hochkant haelt. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .kopf, .hinweis { display: none; }
+    body { display: flex; align-items: center; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+  <div class="kopf"><a href="/setup/status.html">‹ Einrichtung</a><span>Live-Ansicht</span></div>
+  <div class="halter" id="halter"><iframe id="anzeige" title="Anzeige der Wand" allow="autoplay"></iframe></div>
+  <p class="hinweis">Dieselbe Anzeige wie auf der Wand, hier bedienbar. Quer gehalten füllt sie den
+    Bildschirm; mit zwei Fingern lässt sie sich größer ziehen.</p>
+<script>
+(function () {
+  var halter = document.getElementById('halter');
+  var anzeige = document.getElementById('anzeige');
+  // Ohne Angabe vom Panel die Groesse des Surface Go -- dafuer ist die Anzeige gebaut.
+  var breite = 1280, hoehe = 854;
+
+  function anpassen() {
+    var quer = window.matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
+    var platzB = document.documentElement.clientWidth;
+    // Hochkant bestimmt allein die Breite; quer muss die Anzeige ganz in die Hoehe passen.
+    var platzH = quer ? window.innerHeight : Infinity;
+    var massstab = Math.min(platzB / breite, platzH / hoehe);
+    anzeige.style.width = breite + 'px';
+    anzeige.style.height = hoehe + 'px';
+    anzeige.style.transform = 'scale(' + massstab + ')';
+    halter.style.width = Math.floor(breite * massstab) + 'px';
+    halter.style.height = Math.floor(hoehe * massstab) + 'px';
+  }
+
+  window.addEventListener('resize', anpassen);
+  anpassen();
+  // Erst die Groesse, dann die Seite: Die Anzeige misst beim Start ihr Fenster.
+  fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
+    var p = c && c.panelGroesse;
+    if (p && p.breite > 0 && p.hoehe > 0) { breite = p.breite; hoehe = p.hoehe; }
+  }).catch(function () { /* dann mit der Vorgabe */ }).then(function () {
+    anpassen();
+    anzeige.src = '/live' + location.search;
+  });
+})();
+</script>
+</body>
+</html>

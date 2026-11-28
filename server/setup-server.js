@@ -116,6 +116,11 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     res.sendFile(path.join(__dirname, '..', 'renderer', 'dashboard.html'));
   });
   app.get('/live/', (req, res) => res.redirect('/live'));
+  // Am Handy: dieselbe Anzeige in einem Rahmen in Panelgroesse, als Ganzes verkleinert.
+  // dashboard.html leitet selbst hierher um, sobald ihr Fenster schmal oder flach ist.
+  app.get('/live-handy', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'renderer', 'live-handy.html'));
+  });
 
   app.use('/setup', express.static(path.join(__dirname, '..', 'renderer', 'setup')));
   app.use('/shared', express.static(path.join(__dirname, '..', 'renderer', 'shared')));

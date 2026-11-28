@@ -3,6 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <title>Wall Display</title>
+<script>
+// Am Handy sieht die Live-Ansicht in einem 390 px breiten Fenster nicht aus wie die Wand: Die
+// Anzeige rechnet in Anteilen des Fensters und ist fuer 1280 x 854 gebaut. live-handy.html
+// zeigt sie deshalb in einem Rahmen in Panelgroesse und verkleinert ihn als Ganzes.
+// Nie auf dem Panel (file://) und nie, wenn sie schon in diesem Rahmen steckt.
+(function () {
+  if (location.protocol === 'file:' || window.top !== window) return;
+  if (!window.matchMedia('(max-width: 760px), (max-height: 520px) and (pointer: coarse)').matches) return;
+  location.replace('/live-handy' + location.search);
+})();
+</script>
 <link rel="stylesheet" href="shared/dashboard.css">
 <link rel="stylesheet" href="shared/anlass.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
