@@ -33,6 +33,21 @@ let duplicateSourceId = null; // gesetzt waehrend "Karte kopieren"-Ablauf
 let isDirty = false; // true sobald ungespeicherte Aenderungen vorliegen -> eigene Verlassen-Warnung
 function markDirty() { isDirty = true; }
 
+// --- Am Handy -----------------------------------------------------------------------------------
+//
+// Schmales Fenster ODER ein quer gehaltenes Handy (breit, aber nur 360 px hoch und mit dem
+// Finger bedient). Dieselbe Seite, dieselben Funktionen -- nur liegt die Bedienung einer Karte
+// dann in der Leiste unten statt auf der Karte selbst. Warum: siehe editor-handy.css.
+const HANDY_ABFRAGE = window.matchMedia('(max-width: 760px), (max-height: 520px) and (pointer: coarse)');
+// `?handy` erzwingt den Modus -- zum Ausprobieren am Rechner, wo sich "mit dem Finger bedient"
+// nicht nachstellen laesst.
+function istHandy() { return HANDY_ABFRAGE.matches || params.has('handy'); }
+function handyUebernehmen() { document.documentElement.classList.toggle('handy', istHandy()); }
+handyUebernehmen();
+
+let gewaehlt = null;        // entity_id der angetippten Karte (nur am Handy)
+let ziehtGerade = false;    // waehrend eine Karte gezogen wird, baut niemand die Flaeche neu
+
 async function loadAll() {
   const [configRes, entitiesRes, dashboardsRes, namenRes] = await Promise.all([
     fetch('/api/config').then(r => r.json()),
@@ -96,7 +111,14 @@ function assignMissingPositions() {
 window.panelGroesse = null;
 // Die Arbeitsflaeche haengt an der Fenstergroesse -- beim Drehen eines Tablets oder beim
 // Verkleinern des Browserfensters muss sie neu gerechnet werden.
-window.addEventListener('resize', () => arbeitsflaecheAnpassen());
+window.addEventListener('resize', () => {
+  // Ueber die Grenze zum Handy-Modus gezogen oder das Geraet gedreht: Die Karten tragen je
+  // nach Modus andere Bedienelemente, also neu aufbauen statt nur neu messen.
+  const war = document.documentElement.classList.contains('handy');
+  handyUebernehmen();
+  if (war !== istHandy()) { gewaehlt = null; render(); return; }
+  arbeitsflaecheAnpassen();
+});
 fetch('/api/config').then(r => r.json()).then(c => {
   window.panelGroesse = c && c.panelGroesse;
   if (window.panelGroesse) arbeitsflaecheAnpassen();
@@ -107,6 +129,9 @@ async function refreshStates() {
   const data = await r.json();
   if (data.ok) statesById = Object.fromEntries(data.states.map(s => [s.entity_id, s]));
   applyTheme();
+  // Nicht mitten im Ziehen: render() baut alle Karten neu, und die Karte unter dem Finger
+  // waere weg -- der Zug risse ab. Die neuen Zustaende kommen mit dem naechsten Aufbau.
+  if (ziehtGerade) return;
   await render();
 }
 
@@ -196,13 +221,65 @@ function arbeitsflaecheAnpassen() {
   // Ohne Angabe vom Panel das Verhaeltnis des Rasters selbst -- besser als gar keine Flaeche.
   const verhaeltnis = (p && p.breite && p.hoehe) ? (p.breite / p.hoehe) : (4 / 3);
 
+  const halter = $('panelHalter');
+  if (istHandy() && halter) {
+    // Am Handy wird die Flaeche NICHT klein gesetzt, sondern gross gesetzt und verkleinert.
+    //
+    // Die Karten rechnen ihre Schrift in vh -- in Anteilen der FENSTERhoehe. Setzte man die
+    // Flaeche einfach 380 x 250 px gross, stuende in einem 40 px hohen Kaestchen Schrift, die
+    // fuer ein 800 px hohes Fenster gedacht ist: Alles ueberlappt, nichts ist zu erkennen.
+    // Also bekommt die Flaeche die Hoehe, die 100vh entspricht (dann stimmt jede vh-Angabe
+    // wie auf der Wand), und wird als Ganzes auf die sichtbare Breite geschrumpft.
+    const vh100 = fensterHoeheInVh();
+    const quer = window.innerWidth > window.innerHeight;
+    const platzBreite = Math.max(200, (halter.parentElement ? halter.parentElement.clientWidth : window.innerWidth) - 16);
+    // Hochkant bestimmt die Breite, quer die Hoehe (dort steht die Leiste rechts daneben).
+    const platzHoehe = quer ? Math.max(180, window.innerHeight - 20) : Infinity;
+    const sichtBreite = Math.min(platzBreite, platzHoehe * verhaeltnis);
+    const sichtHoehe = sichtBreite / verhaeltnis;
+    const lHoehe = vh100;
+    const lBreite = lHoehe * verhaeltnis;
+    const massstab = sichtBreite / lBreite;
+
+    halter.style.width = Math.round(sichtBreite) + 'px';
+    halter.style.height = Math.round(sichtHoehe) + 'px';
+    rahmen.style.width = Math.round(lBreite) + 'px';
+    rahmen.style.height = Math.round(lHoehe) + 'px';
+    rahmen.style.transform = 'scale(' + massstab + ')';
+    // Fuer Rahmen und Groessenecke der angetippten Karte: Sie sollen auf dem Bildschirm
+    // gleich gross bleiben, egal wie stark verkleinert ist.
+    rahmen.style.setProperty('--massstab', String(massstab));
+    // Der seitliche Kartenrand ist auf der Wand 1,2 % der Fensterbreite. Hier waere das 1,2 %
+    // der HANDYbreite -- also auf die Breite der Flaeche umrechnen.
+    rahmen.style.setProperty('--karten-rand', (lBreite * 0.012).toFixed(2) + 'px');
+
+    // Innen: dreimal 0.6vh (Rand oben, Rand unten, Abstand zwischen Raster und Streifen).
+    const innen = lHoehe - 3 * (vh100 * 0.006);
+    g.style.height = Math.round(innen * 0.895) + 'px';
+    leiste.style.height = Math.round(innen * 0.105) + 'px';
+
+    if (hinweis) {
+      hinweis.textContent = (p && p.breite
+        ? `Verkleinertes Abbild des Panels (${p.breite} × ${p.hoehe}). `
+        : '') + 'Unten der Streifen für die Uhr. Was hier passt, passt dort auch.';
+    }
+    return;
+  }
+  // Zurueck vom Handy-Modus (Fenster breiter gezogen, Tablet gedreht): nichts stehen lassen.
+  if (halter) { halter.style.width = ''; halter.style.height = ''; }
+  rahmen.style.transform = '';
+  rahmen.style.removeProperty('--massstab');
+  rahmen.style.removeProperty('--karten-rand');
+
   // Zuerst die HOEHE bestimmen, dann die Breite. Andersherum wird die Flaeche bei einer
   // breiten Seite hoeher als das Fenster, und unten ist alles abgeschnitten -- genau das
   // war der Fehler in 1.17.0.
   // Untergrenze, damit ein sehr schmales Fenster (Handy quer, angedockter Browser) die
   // Flaeche nicht auf Briefmarkengroesse zusammenfallen laesst -- dann lieber scrollen.
-  const platzBreite = Math.max(300,
-    (rahmen.parentElement ? rahmen.parentElement.clientWidth : window.innerWidth) - 8);
+  // Der Kasten UM den Halter: Der Halter selbst ist am Schreibtisch `display: contents` und
+  // hat keine eigene Breite (clientWidth 0) -- die Flaeche fiele sonst auf 300 px zusammen.
+  const aussen = (halter || rahmen).parentElement;
+  const platzBreite = Math.max(300, (aussen ? aussen.clientWidth : window.innerWidth) - 8);
   const obenWeg = rahmen.getBoundingClientRect().top;
   // Was unter der Flaeche noch sichtbar bleiben muss: Hinweiszeile und Kartenliste.
   // So gross wie moeglich. Der Editor ist Arbeitsflaeche -- hier wird gezogen und
@@ -233,6 +310,19 @@ function arbeitsflaecheAnpassen() {
 }
 
 
+// 100vh in Pixeln. NICHT window.innerHeight: Am Handy ist vh die Hoehe bei eingeklappter
+// Adressleiste, innerHeight die gerade sichtbare -- und die Karten rechnen mit vh.
+let vhMesser = null;
+function fensterHoeheInVh() {
+  if (!vhMesser) {
+    vhMesser = document.createElement('div');
+    vhMesser.style.cssText = 'position:fixed; top:0; left:-10px; width:1px; height:100vh; '
+      + 'visibility:hidden; pointer-events:none;';
+    document.body.appendChild(vhMesser);
+  }
+  return vhMesser.offsetHeight || window.innerHeight;
+}
+
 /**
  * Liste aller Karten, mit Einstellungen und Entfernen.
  *
@@ -245,7 +335,7 @@ function kartenListeRendern() {
   if (!el) return;
   const eintraege = currentLayout.slice();
   if (!eintraege.length) {
-    el.innerHTML = '<p style="font-size:1.1vh; color:var(--muted);">Noch keine Karten.</p>';
+    el.innerHTML = '<p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Noch keine Karten.</p>';
     return;
   }
   el.innerHTML = eintraege.map((e, i) => {
@@ -256,12 +346,12 @@ function kartenListeRendern() {
         || e.entity_id);
     const platz = e.unterleiste ? 'untere Leiste' : `${e.cols || 1}×${e.rows || 1} bei ${e.x || 0},${e.y || 0}`;
     return `
-      <div style="display:flex; align-items:center; gap:0.6vh; margin-bottom:0.4vh;">
-        <span style="flex:1; font-size:1.2vh; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label}</span>
-        <span style="flex:0 0 auto; font-size:1.05vh; color:var(--muted);">${(CARD_TYPES[typ] || {}).label || typ}</span>
-        <span style="flex:0 0 auto; font-size:1.05vh; color:var(--muted);">${platz}</span>
-        <button type="button" class="kl-set" data-i="${i}" style="width:auto; padding:0 1vh; margin:0;" title="Einstellungen">⚙</button>
-        <button type="button" class="kl-del" data-i="${i}" style="width:auto; padding:0 1.2vh; margin:0; background:#dc3545;" title="Entfernen">×</button>
+      <div style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-bottom:calc(0.4 * var(--evh, 1vh));">
+        <span class="kl-name" style="flex:1; font-size:calc(1.2 * var(--evh, 1vh)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label}</span>
+        <span class="kl-typ" style="flex:0 0 auto; font-size:calc(1.05 * var(--evh, 1vh)); color:var(--muted);">${(CARD_TYPES[typ] || {}).label || typ}</span>
+        <span class="kl-platz" style="flex:0 0 auto; font-size:calc(1.05 * var(--evh, 1vh)); color:var(--muted);">${platz}</span>
+        <button type="button" class="kl-set" data-i="${i}" style="width:auto; padding:0 calc(1 * var(--evh, 1vh)); margin:0;" title="Einstellungen">⚙</button>
+        <button type="button" class="kl-del" data-i="${i}" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#dc3545;" title="Entfernen">×</button>
       </div>`;
   }).join('');
   el.querySelectorAll('.kl-set').forEach(b => b.addEventListener('click', () => {
@@ -299,13 +389,14 @@ async function unterleisteRendern() {
   });
   card.style.flex = '1';
   el.appendChild(card);
+  if (istHandy()) handyKarteEinrichten(card, entry.entity_id, true);
 
   const leiste = document.createElement('div');
-  leiste.style.cssText = 'display:flex; flex-direction:row; gap:0.3vh; align-items:center; '
-    + 'margin-left:0.4vh; flex:0 0 auto;';
+  leiste.style.cssText = 'display:flex; flex-direction:row; gap:calc(0.3 * var(--evh, 1vh)); align-items:center; '
+    + 'margin-left:calc(0.4 * var(--evh, 1vh)); flex:0 0 auto;';
   leiste.innerHTML = `
-    <button type="button" id="unterleisteSet" style="width:auto; padding:0 1vh; margin:0;" title="Einstellungen">⚙</button>
-    <button type="button" id="unterleisteDel" style="width:auto; padding:0 1vh; margin:0; background:#dc3545;" title="Entfernen">×</button>`;
+    <button type="button" id="unterleisteSet" style="width:auto; padding:0 calc(1 * var(--evh, 1vh)); margin:0;" title="Einstellungen">⚙</button>
+    <button type="button" id="unterleisteDel" style="width:auto; padding:0 calc(1 * var(--evh, 1vh)); margin:0; background:#dc3545;" title="Entfernen">×</button>`;
   el.appendChild(leiste);
   $('unterleisteSet').addEventListener('click', () => openSettings(entry.entity_id));
   $('unterleisteDel').addEventListener('click', () => {
@@ -341,7 +432,17 @@ function mdiPfadeLaden() {
   return mdiVersprechen;
 }
 
-async function render() {
+// Ein Aufbau nach dem anderen. render() wartet zwischendurch (Verlauf, Vorhersage, Symbole);
+// zwei gleichzeitig gestartete Laeufe leerten beide das Raster und haengten dann BEIDE ihre
+// Karten an -- jede Karte stand doppelt da. Mit der Maus kam das selten vor, am Handy genuegen
+// zwei schnelle Tipps auf einen Pfeil.
+let renderKette = Promise.resolve();
+function render() {
+  renderKette = renderKette.catch(() => {}).then(renderJetzt);
+  return renderKette;
+}
+
+async function renderJetzt() {
   const grid = $('grid');
   grid.innerHTML = '';
   arbeitsflaecheAnpassen();
@@ -399,6 +500,7 @@ async function render() {
       }
     });
     grid.appendChild(card);
+    if (istHandy()) handyKarteEinrichten(card, entry.entity_id, false);
   }
   // Das Plus nur zeigen, wenn wirklich noch Platz ist. Vorher rutschte es weiter, sobald
   // eine Karte groesser gezogen wurde, und stand am Ende in einer Zeile, die es auf dem
@@ -413,6 +515,7 @@ async function render() {
     addTile.addEventListener('click', openPicker);
     grid.appendChild(addTile);
   }
+  handyLeisteZeichnen();
 }
 
 // --- Feste Arbeitsflaeche: Kollisionspruefung + freie Platzsuche, begrenzt auf 4xMAX_ROWS ---
@@ -523,17 +626,34 @@ function duplicateCard(id) {
   $('pickerTitle').textContent = CARD_TYPES[type].label + ' kopieren – neue Entität wählen';
 }
 
+// --- Die Masse des Rasters, so wie sie auf dem BILDSCHIRM liegen ---------------------------
+//
+// Zwei Dinge stimmten vorher nicht:
+//   - Die Zeilenhoehe kam aus `grid-auto-rows`. Im Editor steht dort `1fr`, parseFloat machte
+//     daraus 1 -- eine Zeile war fuer das Ziehen 1 px hoch. Senkrecht sprang die Karte deshalb
+//     schon nach einem Fingerbreit um mehrere Zeilen. Jetzt wird die Hoehe gemessen.
+//   - Am Handy ist die Flaeche verkleinert (transform). Der Finger bewegt sich in Bildschirm-
+//     pixeln, die Abstaende aus getComputedStyle sind aber unverkleinert. `k` rechnet um; am
+//     Schreibtisch ist k = 1.
+function rasterMasse() {
+  const grid = $('grid');
+  const rect = grid.getBoundingClientRect();
+  const k = grid.offsetWidth ? rect.width / grid.offsetWidth : 1;
+  const cs = getComputedStyle(grid);
+  const colGap = (parseFloat(cs.columnGap) || 0) * k;
+  const rowGap = (parseFloat(cs.rowGap) || 0) * k;
+  return {
+    colGap, rowGap,
+    colW: (rect.width - colGap * 3) / 4,
+    rowH: (rect.height - rowGap * (MAX_ROWS - 1)) / MAX_ROWS
+  };
+}
+
 // --- Karte frei verschieben (Griff) -- bleibt danach exakt an der Stelle liegen ---------
 function onMoveStart(entityId, cardEl, startEvent) {
   const entry = currentLayout.find(l => l.entity_id === entityId);
   if (!entry) return;
-  const grid = $('grid');
-  const gridRect = grid.getBoundingClientRect();
-  const cs = getComputedStyle(grid);
-  const colGap = parseFloat(cs.columnGap) || 0;
-  const rowGap = parseFloat(cs.rowGap) || 0;
-  const rowH = parseFloat(cs.gridAutoRows) || 100;
-  const colW = (gridRect.width - colGap * 3) / 4;
+  const { colGap, rowGap, colW, rowH } = rasterMasse();
 
   const cols = entry.cols || 1;
   const rows = entry.rows || 1;
@@ -542,6 +662,7 @@ function onMoveStart(entityId, cardEl, startEvent) {
   const startX = startEvent.clientX;
   const startY = startEvent.clientY;
   cardEl.classList.add('moving');
+  ziehtGerade = true;
 
   function onMove(ev) {
     const dx = ev.clientX - startX;
@@ -561,12 +682,20 @@ function onMoveStart(entityId, cardEl, startEvent) {
   function onUp() {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
     cardEl.classList.remove('moving');
+    ziehtGerade = false;
+    // Nur wenn sich wirklich etwas bewegt hat: Am Handy beginnt jeder Tipp auf die gewaehlte
+    // Karte als Zug, und ein blosser Tipp ist keine Aenderung, vor deren Verlust man warnt.
+    if (entry.x === startGX && entry.y === startGY) return;
     markDirty();
     render();
   }
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  // Nimmt der Browser dem Finger die Geste weg, kommt kein pointerup mehr -- ohne das hier
+  // bliebe die Karte im Zug-Zustand haengen.
+  document.addEventListener('pointercancel', onUp);
 }
 
 // --- Freies Groessenziehen (Ecke unten rechts) -- begrenzt auf Bildschirm + Kollision ---
@@ -574,13 +703,7 @@ function onResizeStart(entityId, cardEl, startEvent) {
   const entry = currentLayout.find(l => l.entity_id === entityId);
   if (!entry) return;
   const type = entry.card_type || defaultCardType(entityId, statesById[entityId]);
-  const grid = $('grid');
-  const gridRect = grid.getBoundingClientRect();
-  const cs = getComputedStyle(grid);
-  const colGap = parseFloat(cs.columnGap) || 0;
-  const rowGap = parseFloat(cs.rowGap) || 0;
-  const rowH = parseFloat(cs.gridAutoRows) || 100;
-  const colW = (gridRect.width - colGap * 3) / 4;
+  const { colGap, rowGap, colW, rowH } = rasterMasse();
 
   const startCols = parseInt(cardEl.dataset.cols, 10) || 1;
   const startRows = parseInt(cardEl.dataset.rows, 10) || 1;
@@ -589,6 +712,7 @@ function onResizeStart(entityId, cardEl, startEvent) {
   const startX = startEvent.clientX;
   const startY = startEvent.clientY;
   cardEl.classList.add('resizing');
+  ziehtGerade = true;
 
   function onMove(ev) {
     const dx = ev.clientX - startX;
@@ -608,12 +732,180 @@ function onResizeStart(entityId, cardEl, startEvent) {
   function onUp() {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
     cardEl.classList.remove('resizing');
+    ziehtGerade = false;
     markDirty();
     render();
   }
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
+}
+
+// --- Am Handy: Karte antippen, unten bedienen ---------------------------------------------
+//
+// Eine Karte ist am Handy 90 x 40 px gross. Was am Schreibtisch auf ihr liegt (Griff, Kopieren,
+// Zahnrad, Kreuz, Typ, Groessenecke), ist dort nicht zu treffen. Also: antippen waehlt die
+// Karte, und die Leiste unten bietet dasselbe in Daumengroesse -- nichts faellt weg.
+//
+// Die gewaehlte Karte laesst sich zusaetzlich mit dem Finger ziehen und an der blauen Ecke in
+// der Groesse aendern. Nur die GEWAEHLTE: Finge jede Karte den Finger ab, kaeme man mit dem
+// Daumen auf der Flaeche nicht mehr an ihr vorbei nach unten.
+function handyKarteEinrichten(card, entityId, inLeiste) {
+  // `editable` bringt Platz fuer die Typ-Auswahl am unteren Kartenrand mit (padding-bottom).
+  // Die gibt es am Handy nicht auf der Karte -- ohne die Klasse steht die Karte da wie auf
+  // der Wand.
+  card.classList.remove('editable');
+  card.classList.add('handy-karte');
+  card.dataset.handyId = entityId;
+  card.classList.toggle('gewaehlt', gewaehlt === entityId);
+  card.addEventListener('click', (e) => {
+    e.stopPropagation();
+    handyAuswahl(entityId);
+  });
+  if (inLeiste) return;
+  card.addEventListener('pointerdown', (e) => {
+    if (gewaehlt !== entityId || e.target.closest('.resize-handle')) return;
+    e.preventDefault();
+    onMoveStart(entityId, card, e);
+  });
+}
+
+function handyEintrag() {
+  return gewaehlt ? currentLayout.find(l => l.entity_id === gewaehlt) : null;
+}
+
+function handyAuswahl(entityId) {
+  gewaehlt = entityId && currentLayout.some(l => l.entity_id === entityId) ? entityId : null;
+  document.querySelectorAll('#panelFlaeche .card.handy-karte').forEach(c => {
+    c.classList.toggle('gewaehlt', !!gewaehlt && c.dataset.handyId === gewaehlt);
+  });
+  handyMelden('');
+  handyLeisteZeichnen();
+}
+
+let handyMeldeTakt = 0;
+function handyMelden(text) {
+  const el = $('hlMeldung');
+  if (!el) return;
+  clearTimeout(handyMeldeTakt);
+  el.textContent = text || '';
+  if (text) handyMeldeTakt = setTimeout(() => { el.textContent = ''; }, 2600);
+}
+
+function handyLeisteZeichnen() {
+  if (!$('handyLeiste')) return;
+  // Die Karte kann inzwischen entfernt sein (Liste "Alle Karten", Typwechsel).
+  if (gewaehlt && !handyEintrag()) gewaehlt = null;
+  const e = istHandy() ? handyEintrag() : null;
+  document.documentElement.classList.toggle('karte-gewaehlt', !!e);
+  $('hlRuhe').hidden = !!e;
+  $('hlKarte').hidden = !e;
+  if (!e) return;
+
+  const state = statesById[e.entity_id];
+  const typ = e.card_type || defaultCardType(e.entity_id, state);
+  const span = resolveSpan(e, typ);
+  $('hlName').textContent = (e.settings && e.settings.name)
+    || DashboardRender.sensornameDeutsch(haNamen[e.entity_id] || ((state || {}).attributes || {}).friendly_name || '')
+    || (CARD_TYPES[typ] || {}).label || e.entity_id;
+  $('hlOrt').textContent = e.unterleiste
+    ? 'in der unteren Leiste'
+    : `${(CARD_TYPES[typ] || {}).label || typ} · Spalte ${(e.x || 0) + 1}, Zeile ${(e.y || 0) + 1}`;
+  $('hlBreite').textContent = span.cols;
+  $('hlHoehe').textContent = span.rows;
+  // In der Leiste gibt es keinen Platz zu waehlen und keine Groesse -- die Karte fuellt sie.
+  $('hlStellen').hidden = !!e.unterleiste;
+  // Dieselbe Ausnahme wie auf der Karte am Schreibtisch (dashboard-render.js).
+  $('hlKopie').hidden = !!e.unterleiste || typ === 'clock' || typ === 'navigate' || typ === 'energy';
+
+  const wahl = $('hlTyp');
+  const typen = e.unterleiste ? [] : DashboardRender.typesForEntity(e.entity_id);
+  wahl.hidden = typen.length < 2;
+  wahl.innerHTML = '';
+  typen.forEach(t => {
+    const o = document.createElement('option');
+    o.value = t;
+    o.textContent = (CARD_TYPES[t] || {}).label || t;
+    o.selected = t === typ;
+    wahl.appendChild(o);
+  });
+}
+
+// Ein Feld weiter in die Richtung. Liegt dort eine Karte, springt die gewaehlte ueber sie
+// hinweg auf den naechsten freien Platz -- sonst kaeme man mit den Pfeilen an keiner
+// Nachbarkarte vorbei und muesste erst die andere wegraeumen.
+function handyZug(dx, dy) {
+  const e = handyEintrag();
+  if (!e || e.unterleiste) return;
+  const typ = e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id]);
+  const span = resolveSpan(e, typ);
+  let x = (e.x || 0) + dx;
+  let y = (e.y || 0) + dy;
+  while (x >= 0 && y >= 0 && x + span.cols <= 4 && y + span.rows <= MAX_ROWS) {
+    if (!collidesAt(e.entity_id, x, y, span.cols, span.rows, e.card_type)) {
+      e.x = x; e.y = y;
+      markDirty();
+      handyMelden('');
+      render();
+      return;
+    }
+    x += dx; y += dy;
+  }
+  handyMelden('In dieser Richtung ist kein Platz frei.');
+}
+
+function handyMass(dc, dr) {
+  const e = handyEintrag();
+  if (!e || e.unterleiste) return;
+  const typ = e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id]);
+  const jetzt = resolveSpan(e, typ);
+  const ziel = clampSpan({ cols: jetzt.cols + dc, rows: jetzt.rows + dr }, typ);
+  const x = e.x || 0;
+  const y = e.y || 0;
+  if (ziel.cols === jetzt.cols && ziel.rows === jetzt.rows) {
+    return handyMelden(dc + dr < 0 ? 'Kleiner geht diese Karte nicht.' : 'Größer geht diese Karte nicht.');
+  }
+  if (x + ziel.cols > 4 || y + ziel.rows > MAX_ROWS) return handyMelden('Hier ist der Rand der Anzeige.');
+  if (collidesAt(e.entity_id, x, y, ziel.cols, ziel.rows, typ)) {
+    return handyMelden('Kein Platz – daneben liegt eine Karte.');
+  }
+  e.cols = ziel.cols;
+  e.rows = ziel.rows;
+  delete e.size;
+  markDirty();
+  handyMelden('');
+  render();
+}
+
+if ($('handyLeiste')) {
+  $('hlNeu').addEventListener('click', openPicker);
+  $('hlZu').addEventListener('click', () => handyAuswahl(null));
+  $('handyLeiste').querySelectorAll('[data-zug]').forEach(b => b.addEventListener('click', () => {
+    const [dx, dy] = b.dataset.zug.split(',').map(Number);
+    handyZug(dx, dy);
+  }));
+  $('handyLeiste').querySelectorAll('[data-mass]').forEach(b => b.addEventListener('click', () => {
+    const [dc, dr] = b.dataset.mass.split(',').map(Number);
+    handyMass(dc, dr);
+  }));
+  $('hlEinstellen').addEventListener('click', () => { if (gewaehlt) openSettings(gewaehlt); });
+  $('hlKopie').addEventListener('click', () => { if (gewaehlt) duplicateCard(gewaehlt); });
+  $('hlWeg').addEventListener('click', () => {
+    const e = handyEintrag();
+    if (!e) return;
+    if (e.unterleiste) {
+      currentLayout = currentLayout.filter(x => x !== e);
+      markDirty();
+      render();
+    } else {
+      removeEntity(e.entity_id);
+    }
+  });
+  $('hlTyp').addEventListener('change', () => { if (gewaehlt) changeType(gewaehlt, $('hlTyp').value); });
+  // Neben die Karten getippt: Auswahl aufheben.
+  $('grid').addEventListener('click', (e) => { if (e.target === $('grid') && istHandy()) handyAuswahl(null); });
 }
 
 // --- Karten-Einstellungen ----------------------------------------------------------------
@@ -674,7 +966,7 @@ function renderThresholdList() {
     const row = document.createElement('div');
     row.className = 'threshold-row';
     row.innerHTML = `
-      <span style="font-size:1.2vh; color:var(--muted);">ab</span>
+      <span style="font-size:calc(1.2 * var(--evh, 1vh)); color:var(--muted);">ab</span>
       <input type="number" step="any" value="${t.value ?? ''}" class="thr-value">
       <input type="color" value="${t.color || '#4f7cff'}" class="thr-color">
       <button type="button" class="remove-threshold">×</button>
@@ -725,7 +1017,7 @@ function openSettings(entityId) {
         ${passende.some(e => e.entity_id === entityId) ? '' : `<option value="${entityId}" selected>${entityId} (aktuell)</option>`}
         ${passende.map(e => `<option value="${e.entity_id}" ${e.entity_id === entityId ? 'selected' : ''}>${e.name} — ${e.entity_id}</option>`).join('')}
       </select>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Tauscht nur das Gerät aus. Größe, Platz und alle Einstellungen dieser Karte bleiben.
         Bereits von anderen Karten belegte Entitäten stehen nicht zur Auswahl.</p>`;
   }
@@ -738,12 +1030,12 @@ function openSettings(entityId) {
       <input type="text" id="setSuffix" value="${settings.suffix || ''}" placeholder="${attrs.unit_of_measurement || ''}">`;
   }
   if (fields.symbolHintergrund) {
-    html += `<label style="display:flex; align-items:center; gap:0.6vh; margin-top:1vh;">
+    html += `<label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:calc(1 * var(--evh, 1vh));">
         <input type="checkbox" id="setSymbolHg" ${settings.symbolHintergrund ? 'checked' : ''}
           style="width:auto; margin:0;">
         Symbol groß und blass in den Hintergrund
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Dasselbe Zeichen wie oben links, über die ganze Karte und kaum sichtbar. Aus der
         Entfernung erkennt man dann an der <strong>Form</strong>, worum es geht, bevor man die
         Zahl liest – ein Tropfen beim Wasser, eine Wolke beim Regen. Ist oben ein
@@ -762,14 +1054,14 @@ function openSettings(entityId) {
         ${opt('wohnzimmer', 'Innen – Wohnzimmer')}
         ${opt('kein', 'Keine Angabe')}
       </select>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Zwei Temperaturkarten sahen bisher gleich aus – der Unterschied stand nur in der
         kleinsten Schrift. Mit Ort bekommt die Karte ein Zeichen, das man aus der Entfernung
         an der <strong>Form</strong> erkennt: Haus, Sonne, Treppe oder Sofa, und ein Chip
         „INNEN“ (Ring), „AUSSEN“ (gefüllt), „TREPPENHAUS“ (gestrichelt) bzw. „WOHNZIMMER“
         (Doppelring). Jedes Zeichen hat seine eigene Bewegung: Rauch aus dem Kamin, wandernde
         Strahlen, ein Läufer auf der Treppe, die Stehlampe am Sofa.</p>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:0 0 calc(1 * var(--evh, 1vh));">
         Bei <strong>Temperatur, Luftdruck, Feuchte und Sensor</strong> wird der Ort automatisch
         geraten – aus Wörtern wie „außen“, „outdoor“, „Garten“, „Treppenhaus“, „Wohnzimmer“, „Schlafzimmer“ oder „innen“ in
         Name und Entität. Bei <strong>Wind, Regen und Ringkarte</strong> nicht: Die gibt es nur
@@ -780,17 +1072,17 @@ function openSettings(entityId) {
   if (fields.decimals) {
     html += `<label>Nachkommastellen (leer = Wert unverändert übernehmen)</label>
       <input type="number" id="setDecimals" min="0" max="6" placeholder="unverändert" value="${settings.decimals ?? ''}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Bisher stand ein Sensor, der 21.34567 meldet, genau so auf der Wand. Leer bedeutet
         weiterhin unverändert – damit sich mit diesem Update keine bestehende Karte still ändert.
         Gesetzt wird deutsch formatiert: 1.234,5 statt 1234.5.</p>`;
   }
   if (fields.verlaufOpts) {
-    html += `<label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+    html += `<label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="setVerlauf" style="width:auto; margin:0;" ${settings.verlaufAus ? '' : 'checked'}>
         Verlauf der letzten Stunden im Hintergrund zeigen
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Eine ruhige Fläche im unteren Drittel plus ein Pfeil für die Tendenz. Eine Zahl allein
         sagt nicht, ob sie gerade steigt – und ohne den Verlauf wirkte die Karte sehr leer.
         Erscheint nur, wenn Home Assistant genug Verlaufsdaten liefert.</p>`;
@@ -802,19 +1094,19 @@ function openSettings(entityId) {
         <option value="">Standard</option>
         ${namen.map(n => `<option value="${n}" ${settings.icon === n ? 'selected' : ''}>${n}</option>`).join('')}
       </select>
-      <div id="iconVorschau" style="margin:0.6vh 0 1vh; width:3.4vh; height:3.4vh; color:var(--fg);"></div>`;
+      <div id="iconVorschau" style="margin:calc(0.6 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh)); width:calc(3.4 * var(--evh, 1vh)); height:calc(3.4 * var(--evh, 1vh)); color:var(--fg);"></div>`;
   }
   if (fields.radarOpts) {
     html += `<label>Bild neu laden alle … Sekunden</label>
       <input type="number" id="setRadarSeconds" min="5" max="3600" placeholder="300" value="${settings.radarSeconds ?? ''}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         War fest auf 5 Minuten – passend zu Regenradar-Bildern, die genau so oft erneuert
         werden. Eine Kamera am Tor will man häufiger sehen.</p>`;
   }
   if (fields.clockOpts) {
     html += `<label>Sprache / Region</label>
       <input type="text" id="setClockLocale" placeholder="de-DE" value="${settings.clockLocale || ''}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         War fest auf de-DE. Beispiele: <code>de-DE</code>, <code>it-IT</code>, <code>en-GB</code>.</p>
       <label>Stundenformat</label>
       <select id="setClockHour12">
@@ -822,11 +1114,11 @@ function openSettings(entityId) {
         <option value="false" ${settings.clockHour12 === false ? 'selected' : ''}>24 Stunden</option>
         <option value="true" ${settings.clockHour12 === true ? 'selected' : ''}>12 Stunden (AM/PM)</option>
       </select>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="setClockSeconds" style="width:auto; margin:0;" ${settings.clockSeconds ? 'checked' : ''}>
         Sekunden anzeigen
       </label>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.4rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.4rem;">
         <input type="checkbox" id="setClockNoDate" style="width:auto; margin:0;" ${settings.clockNoDate ? 'checked' : ''}>
         Datum ausblenden
       </label>
@@ -835,7 +1127,7 @@ function openSettings(entityId) {
         <option value="" ${!settings.clockFont ? 'selected' : ''}>Wie überall (Segoe UI)</option>
         <option value="marker" ${settings.clockFont === 'marker' ? 'selected' : ''}>Permanent Marker (handgeschrieben)</option>
       </select>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Gilt nur für <strong>diese Karte</strong> – Uhrzeit und Datum. Die Schrift ist
         <strong>mitgeliefert</strong> und wird nicht aus dem Netz geholt: Eine Uhr, die erst
         dann richtig aussieht, wenn Google antwortet, wechselt beim Start sichtbar die Schrift.</p>`;
@@ -850,12 +1142,12 @@ function openSettings(entityId) {
       <div id="thresholdList"></div>
       <button type="button" class="add-threshold" id="addThresholdBtn">+ Schwelle hinzufügen</button>
       <label style="margin-top:0.8rem;">Grundfarbe (unterhalb der ersten Schwelle)</label>
-      <div style="display:flex; align-items:center; gap:0.8vh;">
-        <input type="color" id="setBaseColor" value="${settings.baseColor || '#4f7cff'}" style="width:6vh;">
-        <button type="button" id="baseColorReset" style="width:auto; padding:0 1.2vh; margin:0; background:#6c757d;">Standard</button>
-        <span style="font-size:1.1vh; color:var(--muted);">${settings.baseColor ? settings.baseColor : 'Standard (Themenfarbe)'}</span>
+      <div style="display:flex; align-items:center; gap:calc(0.8 * var(--evh, 1vh));">
+        <input type="color" id="setBaseColor" value="${settings.baseColor || '#4f7cff'}" style="width:calc(6 * var(--evh, 1vh));">
+        <button type="button" id="baseColorReset" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#6c757d;">Standard</button>
+        <span style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">${settings.baseColor ? settings.baseColor : 'Standard (Themenfarbe)'}</span>
       </div>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Die Karte las diese Farbe schon immer aus – nur schrieb sie bisher kein Feld.</p>
     `;
   }
@@ -876,15 +1168,15 @@ function openSettings(entityId) {
       </select>
       <label>Anzahl Spalten (leer = 5 Tage bzw. 6 Stunden)</label>
       <input type="number" id="setForecastCount" min="2" max="12" placeholder="automatisch" value="${settings.forecastCount ?? ''}">
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="setForecastRain" style="width:auto; margin:0;" ${settings.forecastRain ? 'checked' : ''}>
         Niederschlag anzeigen
       </label>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.4rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.4rem;">
         <input type="checkbox" id="setForecastWind" style="width:auto; margin:0;" ${settings.forecastWind ? 'checked' : ''}>
         Wind anzeigen
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Beides erscheint nur, wenn die Wetter-Integration die Werte auch liefert. Beim
         Niederschlag zeigt die Karte Millimeter, falls vorhanden – sonst die
         Wahrscheinlichkeit in Prozent.</p>`;
@@ -893,7 +1185,7 @@ function openSettings(entityId) {
     html += `
       <label>Melder für „Dauer-Auf“ (optional)</label>
       <input type="text" id="setTorDauerauf" list="entityList" value="${settings.torDaueraufEntity || ''}" placeholder="light.tor_dauerhaft_offen">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Viele Torsteuerungen kennen einen Zustand „bleibt offen“ – für den Umzugswagen, die
         Gartenparty, den Paketboten. Solange diese Entität <strong>an</strong> ist, warnt die
         Karte nicht mehr, wenn das Tor länger braucht als sonst: Dass es nicht zufährt, ist dort
@@ -916,14 +1208,14 @@ function openSettings(entityId) {
       <input type="text" id="setBatterySoc" list="entityList" value="${settings.batterySocEntity || ''}" placeholder="sensor.batterie_soc">
       <label>Wallbox / Ladeleistung (optional)</label>
       <input type="text" id="setWallbox" list="entityList" value="${settings.wallboxEntity || ''}" placeholder="sensor.wallbox_leistung">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Die Wallbox hängt in der Grafik <strong>unter dem Haus</strong>, nicht am Kreuz – denn
         das Auto zieht seinen Strom nicht aus einer fünften Richtung, es ist ein Teil des
         Hausverbrauchs. Der Hauswert bleibt deshalb die Summe: „Von den 7,9 kW, die das Haus
         zieht, gehen 7,4 ins Auto."</p>
       <label>Hausverbrauch (optional, eigener Sensor)</label>
       <input type="text" id="setEnergyHome" list="entityList" value="${settings.energyHomeEntity || ''}" placeholder="leer = wird gerechnet">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         <strong>Leer lassen ist der Normalfall.</strong> Ohne Angabe rechnet die Karte den
         Hausverbrauch aus dem, was hereinkommt und hinausgeht (Solar + Netzbezug −
         Einspeisung ± Batterie) – dann stimmen die Zahlen an den Leitungen immer mit dem
@@ -936,32 +1228,32 @@ function openSettings(entityId) {
       </datalist>
       <label style="margin-top:1rem;">Ab welcher Leistung eine Linie leuchtet (W)</label>
       <input type="number" id="setEnergyThreshold" min="0" step="any" placeholder="5" value="${settings.energyThreshold ?? ''}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         War fest auf 5 W. Meldet der Wechselrichter nachts Eigenverbrauch, leuchtet die Linie
         sonst durch – dann hier höher setzen.</p>
-      <label style="display:flex; align-items:center; gap:0.6vh;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh));">
         <input type="checkbox" id="setEnergyBatteryInvert" style="width:auto; margin:0;" ${settings.energyBatteryInvert ? 'checked' : ''}>
         Batterie-Vorzeichen umdrehen (positiv = lädt)
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Nur anhaken, wenn der Pfeil in die falsche Richtung zeigt. Welches Vorzeichen „lädt“
         heißt, entscheidet jede Anlage selbst.</p>
       <label>Beschriftungen (leer = Standard)</label>
       <div class="row2">
-        <div><label style="font-size:1.1vh;">Solar</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Solar</label>
           <input type="text" id="setEnergyLabelSolar" placeholder="Solar" value="${(settings.energyLabelSolar || '').replace(/"/g, '&quot;')}"></div>
-        <div><label style="font-size:1.1vh;">Netz</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Netz</label>
           <input type="text" id="setEnergyLabelGrid" placeholder="Netz" value="${(settings.energyLabelGrid || '').replace(/"/g, '&quot;')}"></div>
       </div>
       <div class="row2">
-        <div><label style="font-size:1.1vh;">Haus</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Haus</label>
           <input type="text" id="setEnergyLabelHome" placeholder="Haus" value="${(settings.energyLabelHome || '').replace(/"/g, '&quot;')}"></div>
-        <div><label style="font-size:1.1vh;">Batterie</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Batterie</label>
           <input type="text" id="setEnergyLabelBattery" placeholder="Batterie" value="${(settings.energyLabelBattery || '').replace(/"/g, '&quot;')}"></div>
         <div><label>Wallbox</label>
           <input type="text" id="setEnergyLabelWallbox" placeholder="Wallbox" value="${(settings.energyLabelWallbox || '').replace(/"/g, '&quot;')}"></div>
       </div>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Bisher diente der Anzeigename oben doppelt als Haus-Beschriftung – wer die Karte
         umbenannte, benannte damit ungewollt das Haus um.</p>
     `;
@@ -975,7 +1267,7 @@ function openSettings(entityId) {
       <label style="margin-top:0.8rem;">Eigene Tonnenfarben</label>
       <div id="wasteColorList"></div>
       <button type="button" id="wasteAddColorBtn" style="margin-top:0.6rem;">+ Tonnenart hinzufügen</button>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.6vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.6 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Ein Stichwort aus dem Termintitel genügt – Groß- und Kleinschreibung ist egal.
         Eigene Regeln gehen vor den eingebauten (Bio, Papier, Gelb, Glas, Sperrmüll, Rest).
         Was zu keiner Regel passt, bleibt grau.</p>
@@ -992,12 +1284,12 @@ function openSettings(entityId) {
       <div id="photoSlots"></div>
       <button type="button" id="photoAddBtn" style="margin-top:0.6rem;">+ Bild hinzufügen</button>
       <input type="file" id="photoFileInput" accept="image/png,image/jpeg,image/webp" style="display:none;">
-      <span id="photoResult" style="font-size:1.2vh;"></span>
+      <span id="photoResult" style="font-size:calc(1.2 * var(--evh, 1vh));"></span>
       <label style="margin-top:1rem;">Bildwechsel alle … Sekunden</label>
       <input type="number" id="setPhotoSeconds" min="3" max="3600" placeholder="20" value="${settings.photoSeconds ?? ''}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Gilt erst ab dem zweiten Bild. Mit einem Bild bleibt es stehen wie bisher.</p>
-      <p style="font-size:1.1vh; color:var(--muted);">Auf diesem Foto dürfen Media-Player- und Wetter-Karten überlappend platziert werden (bekommen dabei automatisch einen Glas-Effekt).</p>
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Auf diesem Foto dürfen Media-Player- und Wetter-Karten überlappend platziert werden (bekommen dabei automatisch einen Glas-Effekt).</p>
     `;
   }
   if (fields.quickTiles) {
@@ -1005,7 +1297,7 @@ function openSettings(entityId) {
       <label>Kacheln</label>
       <div id="qtTileList"></div>
       <button type="button" id="qtAddTileBtn" style="margin-top:0.6rem;">+ Kachel hinzufügen</button>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.6vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.6 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Eine Kachel wählt entweder eine Quelle an einem Media Player, oder sie startet ein
         Skript oder eine Szene. Nur die Quellenwahl leuchtet, wenn sie gerade läuft – ein
         Skript hat keinen „läuft“-Zustand.</p>
@@ -1025,61 +1317,61 @@ function openSettings(entityId) {
       <select id="graphHours">
         ${wahl.map(([v, txt]) => `<option value="${v}" ${Number(stunden) === v ? 'selected' : ''}>${txt}</option>`).join('')}
       </select>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         War bisher fest auf 24 Stunden verdrahtet.</p>
       <label>Y-Achse</label>
       <div class="row2">
-        <div><label style="font-size:1.1vh;">Untergrenze</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Untergrenze</label>
           <input type="number" id="graphMin" placeholder="automatisch" value="${settings.graphMin ?? ''}"></div>
-        <div><label style="font-size:1.1vh;">Obergrenze</label>
+        <div><label style="font-size:calc(1.1 * var(--evh, 1vh));">Obergrenze</label>
           <input type="number" id="graphMax" placeholder="automatisch" value="${settings.graphMax ?? ''}"></div>
       </div>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Leer lassen für automatische Skalierung.</p>
     `;
   }
 
   if (fields.lightOpts) {
     html += `
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="lightTemp" style="width:auto; margin:0;" ${settings.lightTemp === false ? '' : 'checked'}>
         Farbtemperatur-Regler anzeigen
       </label>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.4rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.4rem;">
         <input type="checkbox" id="lightColor" style="width:auto; margin:0;" ${settings.lightColor ? 'checked' : ''}>
         Farbwahl anzeigen
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Beide erscheinen nur, wenn die Lampe das laut Home Assistant beherrscht.</p>
     `;
   }
 
   if (fields.coverOpts) {
     html += `
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="coverPosition" style="width:auto; margin:0;" ${settings.coverPosition === false ? '' : 'checked'}>
         Positionsregler anzeigen
       </label>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.4rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.4rem;">
         <input type="checkbox" id="coverTilt" style="width:auto; margin:0;" ${settings.coverTilt ? 'checked' : ''}>
         Neigungsregler anzeigen
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Beide erscheinen nur, wenn das Gerät sie laut Home Assistant auch beherrscht.</p>
     `;
   }
 
   if (fields.climateOpts) {
     html += `
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.8rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.8rem;">
         <input type="checkbox" id="climateModes" style="width:auto; margin:0;" ${settings.climateModes === false ? '' : 'checked'}>
         Betriebsarten anzeigen (Heizen, Kühlen, Aus …)
       </label>
-      <label style="display:flex; align-items:center; gap:0.6vh; margin-top:0.4rem;">
+      <label style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-top:0.4rem;">
         <input type="checkbox" id="climatePresets" style="width:auto; margin:0;" ${settings.climatePresets ? 'checked' : ''}>
         Voreinstellungen anzeigen (Eco, Komfort …)
       </label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Schrittweite, Grenzwerte und Betriebsarten kommen vom Gerät selbst – die Karte zeigt nur,
         was es wirklich kann.</p>
     `;
@@ -1089,16 +1381,16 @@ function openSettings(entityId) {
     html += `
       <label>Meldetext</label>
       <input type="text" id="gateMessage" placeholder="Tor dauerhaft offen" value="${(settings.gateMessage || '').replace(/"/g, '&quot;')}">
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.4vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.4 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Erscheint oben auf der Karte, solange die gewählte Karten-Entität an ist.</p>
       <label>Knöpfe</label>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0 0 0.6vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:0 0 calc(0.6 * var(--evh, 1vh));">
         Ein Symbol je Knopf lohnt sich: Aus fünf Metern liest man „Tor“ und „Garage“ nicht
         auseinander – ein Tor und eine Garage schon. Passend sind z.B. <code>gate</code>,
         <code>garage</code>, <code>door</code>, <code>lockClosed</code>, <code>power</code>.</p>
       <div id="gateBtnList"></div>
       <button type="button" id="gateAddBtn" style="margin-top:0.6rem;">+ Knopf hinzufügen</button>
-      <p style="font-size:1.1vh; color:var(--muted); margin:0.6vh 0 1vh;">
+      <p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); margin:calc(0.6 * var(--evh, 1vh)) 0 calc(1 * var(--evh, 1vh));">
         Relais und Schalter werden als <strong>Taster</strong> behandelt: kurz ein, gleich wieder
         aus – ein Torantrieb braucht einen Impuls, kein Dauersignal. Soll eine Entität statt
         dessen eingeschaltet bleiben, den Haken „Schalter“ setzen. Taster-Entitäten
@@ -1151,12 +1443,12 @@ function openSettings(entityId) {
     function renderWasteColorRows() {
       const list = $('wasteColorList');
       list.innerHTML = settings.wasteColors.map((r, i) => `
-        <div style="display:flex; align-items:center; gap:0.6vh; margin-bottom:0.6vh;">
+        <div style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-bottom:calc(0.6 * var(--evh, 1vh));">
           <input type="text" class="wc-muster" data-idx="${i}" placeholder="Stichwort, z.B. Grüngut" value="${(r.muster || '').replace(/"/g, '&quot;')}" style="flex:1;">
-          <input type="color" class="wc-farbe" data-idx="${i}" value="${r.farbe || '#6b8e23'}" style="width:5vh; flex-shrink:0;">
-          <button type="button" class="wc-remove" data-idx="${i}" style="width:auto; padding:0 1.2vh; margin:0; background:#dc3545; flex-shrink:0;">×</button>
+          <input type="color" class="wc-farbe" data-idx="${i}" value="${r.farbe || '#6b8e23'}" style="width:calc(5 * var(--evh, 1vh)); flex-shrink:0;">
+          <button type="button" class="wc-remove" data-idx="${i}" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#dc3545; flex-shrink:0;">×</button>
         </div>
-      `).join('') || `<p style="font-size:1.1vh; color:var(--muted);">Keine eigenen Regeln – es gelten die eingebauten.</p>`;
+      `).join('') || `<p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Keine eigenen Regeln – es gelten die eingebauten.</p>`;
       list.querySelectorAll('.wc-muster').forEach(el => el.addEventListener('input', () => {
         settings.wasteColors[+el.dataset.idx].muster = el.value; markDirty();
       }));
@@ -1266,13 +1558,13 @@ function openSettings(entityId) {
     function renderPhotoSlots() {
       const liste = $('photoSlots');
       liste.innerHTML = settings.photoBilder.map((v, i) => `
-        <div style="display:flex; align-items:center; gap:0.8vh; margin-bottom:0.6vh;">
+        <div style="display:flex; align-items:center; gap:calc(0.8 * var(--evh, 1vh)); margin-bottom:calc(0.6 * var(--evh, 1vh));">
           <img src="/api/photo-card/${encodeURIComponent(bildId(i))}/background?v=${v}"
-               style="height:5vh; width:8vh; object-fit:cover; border-radius:6px; background:var(--bg); flex-shrink:0;">
-          <span style="font-size:1.2vh; color:var(--muted); flex:1;">Bild ${i + 1}</span>
-          <button type="button" class="photo-del" data-idx="${i}" style="width:auto; padding:0 1.2vh; margin:0; background:#dc3545; flex-shrink:0;">×</button>
+               style="height:calc(5 * var(--evh, 1vh)); width:calc(8 * var(--evh, 1vh)); object-fit:cover; border-radius:6px; background:var(--bg); flex-shrink:0;">
+          <span style="font-size:calc(1.2 * var(--evh, 1vh)); color:var(--muted); flex:1;">Bild ${i + 1}</span>
+          <button type="button" class="photo-del" data-idx="${i}" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#dc3545; flex-shrink:0;">×</button>
         </div>
-      `).join('') || `<p style="font-size:1.1vh; color:var(--muted);">Noch kein Bild.</p>`;
+      `).join('') || `<p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Noch kein Bild.</p>`;
 
       // Nur das LETZTE Bild laesst sich entfernen. Die Bilder haengen an ihrer Position, nicht
       // an einer eigenen Kennung; wer aus der Mitte loescht, muesste die nachfolgenden
@@ -1363,23 +1655,23 @@ function openSettings(entityId) {
     function renderGateRows() {
       const list = $('gateBtnList');
       list.innerHTML = settings.gateButtons.map((b, i) => `
-        <div style="display:flex; align-items:center; gap:0.6vh; margin-bottom:0.6vh;">
+        <div style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-bottom:calc(0.6 * var(--evh, 1vh));">
           <input type="text" class="gate-label-input" data-idx="${i}" placeholder="Beschriftung, z.B. Tor vorne" value="${(b.label || '').replace(/"/g, '&quot;')}" style="flex:1;">
           <input type="text" class="gate-entity-input" data-idx="${i}" list="gateEntityList" placeholder="input_button.xxx" value="${(b.entity || '').replace(/"/g, '&quot;')}" style="flex:1.4;">
-          <span class="gate-symbol-vorschau" data-idx="${i}" style="width:3vh; height:3vh; flex-shrink:0; color:var(--text);"></span>
+          <span class="gate-symbol-vorschau" data-idx="${i}" style="width:calc(3 * var(--evh, 1vh)); height:calc(3 * var(--evh, 1vh)); flex-shrink:0; color:var(--text);"></span>
           <select class="gate-icon-input" data-idx="${i}" style="flex:0 0 auto; width:auto; margin:0;">
             <option value="">ohne Symbol</option>
             ${((window.DashboardRender && DashboardRender.symbolNamen) ? DashboardRender.symbolNamen() : [])
               .map(n => `<option value="${n}" ${b.icon === n ? 'selected' : ''}>${n}</option>`).join('')}
           </select>
-          <label style="display:flex; align-items:center; gap:0.3vh; font-size:1.1vh; color:var(--muted); flex-shrink:0; white-space:nowrap;"
+          <label style="display:flex; align-items:center; gap:calc(0.3 * var(--evh, 1vh)); font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted); flex-shrink:0; white-space:nowrap;"
                  title="Aus: kurzer Impuls wie ein Taster. An: bleibt eingeschaltet wie ein Schalter.">
             <input type="checkbox" class="gate-schalter-input" data-idx="${i}" style="width:auto; margin:0;" ${b.alsSchalter ? 'checked' : ''}>Schalter
           </label>
-          <button type="button" class="gate-up-btn" data-idx="${i}" style="width:auto; padding:0 1vh; margin:0; flex-shrink:0;" title="nach oben">↑</button>
-          <button type="button" class="gate-remove-btn" data-idx="${i}" style="width:auto; padding:0 1.2vh; margin:0; background:#dc3545; flex-shrink:0;">×</button>
+          <button type="button" class="gate-up-btn" data-idx="${i}" style="width:auto; padding:0 calc(1 * var(--evh, 1vh)); margin:0; flex-shrink:0;" title="nach oben">↑</button>
+          <button type="button" class="gate-remove-btn" data-idx="${i}" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#dc3545; flex-shrink:0;">×</button>
         </div>
-      `).join('') || `<p style="font-size:1.1vh; color:var(--muted);">Noch keine Knöpfe.</p>`;
+      `).join('') || `<p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Noch keine Knöpfe.</p>`;
 
       list.querySelectorAll('.gate-label-input').forEach(el => el.addEventListener('input', () => {
         settings.gateButtons[+el.dataset.idx].label = el.value; markDirty();
@@ -1428,9 +1720,9 @@ function openSettings(entityId) {
         // Kacheln aus der Zeit vor den Skripten haben kein art-Feld -- die bleiben Quellenwahl.
         const art = t.art || 'media';
         return `
-        <div style="display:flex; align-items:center; gap:0.6vh; margin-bottom:0.6vh;">
-          <img class="qt-thumb" src="${t.imageDataUrl || ''}" style="width:4vh; height:4vh; border-radius:6px; object-fit:cover; background:var(--bg); flex-shrink:0; display:${t.imageDataUrl ? 'block' : 'none'};">
-          <button type="button" class="qt-img-btn" data-idx="${i}" style="width:auto; padding:0 1vh; margin:0; flex-shrink:0;">Bild</button>
+        <div style="display:flex; align-items:center; gap:calc(0.6 * var(--evh, 1vh)); margin-bottom:calc(0.6 * var(--evh, 1vh));">
+          <img class="qt-thumb" src="${t.imageDataUrl || ''}" style="width:calc(4 * var(--evh, 1vh)); height:calc(4 * var(--evh, 1vh)); border-radius:6px; object-fit:cover; background:var(--bg); flex-shrink:0; display:${t.imageDataUrl ? 'block' : 'none'};">
+          <button type="button" class="qt-img-btn" data-idx="${i}" style="width:auto; padding:0 calc(1 * var(--evh, 1vh)); margin:0; flex-shrink:0;">Bild</button>
           <select class="qt-art-input" data-idx="${i}" style="flex:0 0 auto; width:auto; margin:0;">
             <option value="media" ${art === 'media' ? 'selected' : ''}>Quelle</option>
             <option value="script" ${art === 'script' ? 'selected' : ''}>Skript</option>
@@ -1443,9 +1735,9 @@ function openSettings(entityId) {
             <input type="text" class="qt-entity-input" data-idx="${i}" list="qtScriptList" placeholder="${art === 'scene' ? 'scene.xxx' : 'script.xxx'}" value="${(t.entity || '').replace(/"/g, '&quot;')}" style="flex:1.4;">
             <input type="text" class="qt-label-input" data-idx="${i}" placeholder="Beschriftung" value="${(t.label || '').replace(/"/g, '&quot;')}" style="flex:1;">
           `}
-          <button type="button" class="qt-remove-btn" data-idx="${i}" style="width:auto; padding:0 1.2vh; margin:0; background:#dc3545; flex-shrink:0;">×</button>
+          <button type="button" class="qt-remove-btn" data-idx="${i}" style="width:auto; padding:0 calc(1.2 * var(--evh, 1vh)); margin:0; background:#dc3545; flex-shrink:0;">×</button>
         </div>`;
-      }).join('') || `<p style="font-size:1.1vh; color:var(--muted);">Noch keine Kacheln.</p>`;
+      }).join('') || `<p style="font-size:calc(1.1 * var(--evh, 1vh)); color:var(--muted);">Noch keine Kacheln.</p>`;
       list.querySelectorAll('.qt-art-input').forEach(el => el.addEventListener('change', () => {
         settings.tiles[+el.dataset.idx].art = el.value; markDirty(); renderTileRows();
       }));
@@ -1699,13 +1991,13 @@ function entitaetsWegRendern(query) {
   const el = $('entitaetListe');
   el.innerHTML = '';
   const hinweis = schonDa.length
-    ? '<p style="font-size:1.3vh; color:var(--muted); margin:0 0 0.8vh;">Schon als Karte auf diesem Dashboard: '
+    ? '<p style="font-size:calc(1.3 * var(--evh, 1vh)); color:var(--muted); margin:0 0 calc(0.8 * var(--evh, 1vh));">Schon als Karte auf diesem Dashboard: '
       + schonDa.slice(0, 5).map(e => '<strong>' + DashboardRender.esc(e.name) + '</strong>').join(', ')
       + (schonDa.length > 5 ? ' und ' + (schonDa.length - 5) + ' weitere' : '')
       + '. Zu finden unter „Alle Karten“ unterhalb der Arbeitsfläche.</p>'
     : '';
   if (!liste.length) {
-    el.innerHTML = hinweis || '<p style="font-size:1.3vh; color:var(--muted);">Keine passenden Entitäten gefunden.</p>';
+    el.innerHTML = hinweis || '<p style="font-size:calc(1.3 * var(--evh, 1vh)); color:var(--muted);">Keine passenden Entitäten gefunden.</p>';
     return;
   }
   if (hinweis) el.insertAdjacentHTML('beforeend', hinweis);
@@ -1807,6 +2099,9 @@ function kartenEintragAnlegen(entity_id, type, settings, einstellungenOeffnen = 
   }
   markDirty();
   $('picker').classList.remove('show');
+  // Am Handy ist die neue Karte gleich die gewaehlte: Wer sie angelegt hat, will sie als
+  // Naechstes an ihren Platz schieben.
+  if (istHandy()) gewaehlt = entity_id;
   render();
 
   // Gleich die Einstellungen aufmachen.
@@ -1865,7 +2160,7 @@ function renderPickerList(query) {
   const el = $('pickerList');
   el.innerHTML = '';
   if (!list.length) {
-    el.innerHTML = '<p style="font-size:1.3vh; color:var(--muted);">Keine passenden Entitäten gefunden.</p>';
+    el.innerHTML = '<p style="font-size:calc(1.3 * var(--evh, 1vh)); color:var(--muted);">Keine passenden Entitäten gefunden.</p>';
     return;
   }
   list.forEach(e => {

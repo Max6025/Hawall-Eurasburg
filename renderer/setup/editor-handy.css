@@ -1,0 +1,246 @@
+/* Der Karten-Editor am Handy.
+ *
+ * Alles hier haengt an `html.handy`. Die Klasse setzt editor.js (handyUebernehmen), sobald das
+ * Fenster schmal ist oder ein Handy quer liegt. Ohne die Klasse gilt aus dieser Datei NUR der
+ * erste Block -- am Schreibtisch sieht der Editor aus wie vorher.
+ *
+ * Warum ein eigener Modus und nicht bloss kleinere Abstaende: Die Arbeitsflaeche ist das Panel
+ * im Kleinen. Am Handy ist sie 380 px breit, eine Karte darin 90 x 40 px. Griff, Kopieren,
+ * Zahnrad, Kreuz, Typ-Auswahl und Groessenecke lagen dort uebereinander, keines davon war zu
+ * treffen. Deshalb:
+ *   - Die Flaeche wird in voller Groesse gesetzt und als Ganzes verkleinert (transform). Die
+ *     Karten sehen damit aus wie auf der Wand, nur kleiner -- statt mit Schrift, die fuer ein
+ *     854 px hohes Fenster gerechnet ist, in einem 250 px hohen Kasten.
+ *   - Die Bedienung einer Karte liegt nicht AUF der Karte, sondern in der Leiste unten.
+ */
+
+/* --- Immer (auch am Schreibtisch) ---------------------------------------------------------- */
+#panelHalter { display: contents; }
+.handy-leiste, .hilfe-handy { display: none; }
+
+/* --- Ab hier nur am Handy ------------------------------------------------------------------ */
+
+/* 1vh ist am Handy hochkant rund 8 px und quer 3,6 px. Die Dialoge und Listen des Editors
+   rechnen deshalb mit --evh (siehe dashboard.css bei .picker-backdrop). */
+html.handy { --evh: 11px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* dashboard.css sperrt das Scrollen der Seite (die Anzeige hat keine Rollbalken). Am Handy
+   passt der Editor nie auf einen Bildschirm -- hier muss die Seite scrollen. */
+html.handy, html.handy body { height: auto; min-height: 100%; overflow-x: hidden; overflow-y: auto; }
+html.handy body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+html.handy.karte-gewaehlt body { padding-bottom: calc(250px + env(safe-area-inset-bottom, 0px)); }
+html.handy .app { height: auto; min-height: 0 !important; }
+/* -webkit-user-select: none vom body sperrt in Safari auch das Tippen in Felder. */
+html.handy input, html.handy textarea, html.handy select { -webkit-user-select: text; user-select: text; }
+
+/* Kopf: Titel in einer Zeile, darunter Hilfe und Speichern in Daumengroesse. */
+html.handy .editor-topbar { padding: 10px 12px; gap: 8px; }
+html.handy .editor-topbar h1 { font-size: 1.02rem; font-weight: 600; flex: 1 1 100%; }
+html.handy .editor-topbar > div { display: flex; align-items: center; gap: 8px; width: 100%; flex-wrap: wrap; }
+html.handy .help-btn { width: 44px; height: 44px; font-size: 1.1rem; margin: 0; flex-shrink: 0; }
+html.handy .save-btn { min-height: 44px; padding: 0 1.4rem; font-size: 1rem; font-weight: 600; border-radius: 12px; }
+html.handy .save-result { font-size: 0.85rem; margin-left: 0; flex: 1 1 100%; }
+html.handy .save-result:empty { display: none; }
+html.handy .flaeche-hinweis { font-size: 0.76rem; line-height: 1.45; padding: 0 12px; margin-top: 10px; }
+
+/* --- Die Flaeche ---------------------------------------------------------------------------
+   Der Halter hat die sichtbare Groesse, die Flaeche darin die volle. Breite, Hoehe und
+   Massstab setzt arbeitsflaecheAnpassen(). */
+html.handy #panelHalter {
+  display: block; position: relative; margin: 6px auto 0; flex: 0 0 auto;
+  outline: 1px dashed var(--muted); outline-offset: 2px; border-radius: 6px;
+}
+html.handy #panelFlaeche {
+  position: absolute; left: 0; top: 0; margin: 0; border: none;
+  transform-origin: 0 0;
+}
+
+/* Was auf der Karte zum Bedienen lag, ist am Handy weg -- es liegt in der Leiste unten. */
+html.handy #panelFlaeche .card > .drag-handle,
+html.handy #panelFlaeche .card > .remove-btn,
+html.handy #panelFlaeche .card > .settings-btn,
+html.handy #panelFlaeche .card > .copy-btn,
+html.handy #panelFlaeche .card > .edit-bar,
+html.handy #panelFlaeche .card > .resize-handle { display: none; }
+/* Ein Tipp soll die KARTE treffen, nicht einen gesperrten Knopf darin: Ein gesperrter Knopf
+   schluckt den Tipp, und die Karte liesse sich an dieser Stelle nicht antippen. */
+html.handy #panelFlaeche .card.handy-karte * { pointer-events: none; }
+html.handy #panelFlaeche .card.handy-karte { cursor: pointer; }
+
+/* Die angetippte Karte. Die Masse sind durch den Massstab geteilt, damit Rahmen und Ecke auf
+   dem Bildschirm immer gleich gross sind, egal wie stark die Flaeche verkleinert ist. */
+html.handy #panelFlaeche .card.gewaehlt {
+  outline: calc(3px / var(--massstab, 1)) solid #4f7cff;
+  outline-offset: calc(1px / var(--massstab, 1));
+  z-index: 6;
+  /* Nur die gewaehlte Karte faengt den Finger ab. Alle anderen lassen die Seite scrollen --
+     sonst kaeme man mit dem Daumen auf der Flaeche nicht mehr weiter nach unten. */
+  touch-action: none;
+}
+html.handy #panelFlaeche .card.gewaehlt.moving,
+html.handy #panelFlaeche .card.gewaehlt.resizing { opacity: 0.85; }
+html.handy #panelFlaeche .card.gewaehlt > .resize-handle {
+  display: flex; pointer-events: auto;
+  right: 0; bottom: 0;
+  width: calc(34px / var(--massstab, 1)); height: calc(34px / var(--massstab, 1));
+  border-radius: 50% 0 0 0; background: #4f7cff; color: #fff; z-index: 7;
+}
+html.handy #panelFlaeche .card.gewaehlt > .resize-handle svg { pointer-events: none; }
+
+/* Der Streifen unten: Zahnrad und Kreuz neben der Karte entfallen (Leiste), der Knopf fuer
+   eine leere Leiste fuellt den ganzen Streifen. */
+/* Im Streifen gibt es keine Groesse zu ziehen -- die Karte fuellt ihn. */
+html.handy #panelFlaeche #unterleisteCanvas .card.gewaehlt > .resize-handle { display: none; }
+/* !important, weil der Kasten seine Anordnung als Inline-Stil mitbringt. */
+html.handy #unterleisteCanvas > .card + div { display: none !important; }
+html.handy #panelFlaeche > .unterleiste #unterleisteAdd {
+  width: 100%; height: 100%; margin: 0; padding: 0; font-size: 3.2vh;
+  background: transparent; color: var(--muted); border: calc(2px / var(--massstab, 1)) dashed var(--muted);
+  border-radius: 16px;
+}
+
+/* --- Die Leiste unten ---------------------------------------------------------------------- */
+html.handy .handy-leiste {
+  display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: #111216; border-top: 1px solid rgba(255,255,255,0.1);
+  box-shadow: 0 -8px 24px rgba(0,0,0,0.45);
+  color: #f2f2f0; font-family: 'Segoe UI', -apple-system, Roboto, Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+html.handy .handy-leiste [hidden] { display: none !important; }
+html.handy .handy-leiste button {
+  min-height: 44px; margin: 0; border: none; border-radius: 12px; cursor: pointer;
+  background: #23252b; color: #f2f2f0; font: 600 0.92rem inherit; font-family: inherit;
+  touch-action: manipulation;
+}
+html.handy .handy-leiste button:active { background: #30333b; }
+html.handy .handy-leiste button:disabled { opacity: 0.35; }
+
+html.handy .hl-ruhe { display: flex; align-items: center; gap: 12px; }
+html.handy .hl-ruhe button { background: #4f7cff; color: #fff; padding: 0 1.2rem; flex-shrink: 0; }
+html.handy .hl-ruhe span { font-size: 0.82rem; color: #9aa0ac; line-height: 1.35; }
+
+html.handy .hl-kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+html.handy .hl-titel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+html.handy .hl-titel b { font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.handy .hl-titel span { font-size: 0.76rem; color: #9aa0ac; }
+html.handy .handy-leiste select {
+  flex: 0 1 42%; min-width: 0; min-height: 40px; padding: 0 0.6rem; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.12); background: #1a1b20; color: #f2f2f0; font-size: 16px;
+}
+html.handy .handy-leiste .hl-zu { width: 40px; min-height: 40px; flex-shrink: 0; font-size: 1.3rem; line-height: 1;
+  background: transparent; border: 1px solid rgba(255,255,255,0.14); color: #c9ccd3; }
+
+html.handy .hl-stellen { display: flex; gap: 12px; align-items: stretch; margin-bottom: 8px; }
+/* Steuerkreuz: oben in der Mitte, darunter links / unten / rechts. */
+html.handy .hl-kreuz { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, 46px);
+  grid-template-rows: repeat(2, 44px); gap: 4px; }
+html.handy .hl-kreuz button { font-size: 1.25rem; padding: 0; }
+html.handy .hl-kreuz .hl-o { grid-column: 2; grid-row: 1; }
+html.handy .hl-kreuz .hl-l { grid-column: 1; grid-row: 2; }
+html.handy .hl-kreuz .hl-u { grid-column: 2; grid-row: 2; }
+html.handy .hl-kreuz .hl-r { grid-column: 3; grid-row: 2; }
+html.handy .hl-masse { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+html.handy .hl-masse > div { display: flex; align-items: center; gap: 4px; }
+html.handy .hl-masse span { flex: 1; min-width: 0; font-size: 0.82rem; color: #9aa0ac; }
+html.handy .hl-masse b { width: 1.6rem; text-align: center; font-size: 1rem; font-variant-numeric: tabular-nums; }
+html.handy .hl-masse button { width: 46px; font-size: 1.3rem; padding: 0; flex-shrink: 0; }
+
+html.handy .hl-taten { display: flex; gap: 6px; }
+html.handy .hl-taten button { flex: 1 1 0; min-width: 0; padding: 0 0.4rem; }
+html.handy .hl-taten #hlEinstellen { flex-grow: 1.4; background: #4f7cff; color: #fff; }
+html.handy .hl-taten .hl-rot { background: #5a2226; color: #ffb4b4; }
+html.handy .hl-meldung { min-height: 1.1rem; margin-top: 6px; font-size: 0.8rem; color: #ffc76b; text-align: center; }
+html.handy .hl-meldung:empty { display: none; }
+
+/* --- Liste "Alle Karten" ------------------------------------------------------------------- */
+html.handy details.einstellungsblock { margin: 12px 12px 0; border-radius: 12px; }
+html.handy details.einstellungsblock > summary { padding: 12px 14px; }
+html.handy details.einstellungsblock .eb-titel { font-size: 1rem; }
+html.handy details.einstellungsblock .eb-unter { font-size: 0.8rem; margin-top: 2px; }
+html.handy details.einstellungsblock .eb-inhalt { padding: 0 10px 10px; }
+html.handy #kartenListe > div { min-height: 48px; gap: 8px !important; margin: 0 !important;
+  border-top: 1px solid rgba(255,255,255,0.07); }
+html.handy #kartenListe .kl-name { font-size: 0.92rem !important; }
+html.handy #kartenListe .kl-typ { font-size: 0.74rem !important; }
+html.handy #kartenListe .kl-platz { display: none; }
+html.handy #kartenListe button { min-width: 44px; min-height: 40px; border: none; border-radius: 10px;
+  background: #2a2c33; color: #fff; font-size: 1.05rem; cursor: pointer; }
+
+/* --- Dialoge: am Handy bildschirmfuellend --------------------------------------------------
+   Ein Dialog, der in der Mitte schwebt und 92 % der Breite nimmt, verschenkt am Handy genau
+   den Rand, den eine Liste mit dreissig Entitaeten braucht. */
+/* Ueber der Navigation (z-index 100): Die klebt oben und laege sonst AUF dem Dialog -- seine
+   Ueberschrift waere verdeckt. */
+html.handy .picker-backdrop, html.handy .modal-backdrop { align-items: stretch; justify-content: stretch; z-index: 200; }
+html.handy .picker {
+  width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; border: none;
+  padding: 14px 12px calc(12px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
+}
+html.handy .picker h3 { font-size: 1.1rem; margin-bottom: 12px; }
+html.handy .picker input[type="text"] { font-size: 16px; min-height: 46px; padding: 0 12px; box-sizing: border-box; width: 100%; }
+html.handy .picker-wege .weg { min-height: 44px; font-size: 0.95rem; }
+html.handy .picker-item { padding: 12px 6px; min-height: 52px; font-size: 1rem; }
+html.handy .picker-item .domain, html.handy .picker-item .typ { font-size: 0.78rem; }
+html.handy .type-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; align-content: start; }
+html.handy .type-tile { padding: 14px 4px; }
+html.handy .type-tile span { font-size: 0.82rem; }
+html.handy .picker-back { font-size: 1rem; min-height: 44px; }
+html.handy .picker-close { align-self: stretch; min-height: 48px; font-size: 1rem; border-radius: 12px; }
+
+html.handy .settings-modal {
+  width: 100%; max-width: none; max-height: none; height: 100%; border-radius: 0;
+  padding: 14px 12px 0; box-sizing: border-box; overflow-y: auto;
+  /* deckend, aus demselben Grund wie die Auswahl: --surface ist Glas mit sieben Prozent */
+  background-color: var(--bg); background-image: linear-gradient(var(--surface), var(--surface));
+}
+html.handy .settings-modal h3 { font-size: 1.1rem; }
+html.handy .settings-modal label { font-size: 0.86rem; }
+html.handy .settings-modal input[type="text"], html.handy .settings-modal input[type="number"],
+html.handy .settings-modal input[type="time"], html.handy .settings-modal select,
+html.handy .settings-modal textarea { font-size: 16px; min-height: 44px; box-sizing: border-box; max-width: 100%; }
+html.handy .settings-modal select { width: 100%; padding: 0 8px; border-radius: 8px; border: 1px solid #444;
+  background: var(--bg); color: var(--text); }
+html.handy .settings-modal p { font-size: 0.9rem; line-height: 1.45; }
+html.handy .settings-modal input[type="checkbox"], html.handy .settings-modal input[type="radio"] {
+  width: 1.3rem; height: 1.3rem; flex-shrink: 0; }
+html.handy .settings-modal button { min-height: 40px; }
+/* Abbrechen und Uebernehmen bleiben am unteren Rand stehen, egal wie lang die Einstellungen
+   sind -- sonst scrollt man bei einer Fotokarte drei Bildschirme, um zu speichern. */
+html.handy .settings-modal .actions {
+  position: sticky; bottom: 0; margin: 16px -12px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: #15161a; border-top: 1px solid rgba(255,255,255,0.1); gap: 8px; z-index: 2;
+}
+html.handy .settings-modal .actions button { flex: 1; min-height: 48px; font-size: 1rem; border-radius: 12px; }
+
+html.handy .modal-backdrop { align-items: center; justify-content: center; padding: 12px; box-sizing: border-box; }
+html.handy #settingsModal { padding: 0; align-items: stretch; justify-content: stretch; }
+html.handy .modal { max-width: none; width: 100%; padding: 18px 16px; box-sizing: border-box;
+  background-color: var(--bg); background-image: linear-gradient(var(--surface), var(--surface));
+  max-height: 100%; overflow-y: auto; }
+html.handy .modal p { font-size: 0.95rem; line-height: 1.5; }
+html.handy .modal .close { min-height: 46px; padding: 0 1.2rem; font-size: 1rem; border-radius: 12px; margin-top: 12px; }
+html.handy #helpModal .modal p { display: none; }
+html.handy #helpModal .modal p.hilfe-handy { display: block; }
+
+/* --- Handy quer ----------------------------------------------------------------------------
+   Quer ist der Bildschirm 360 px hoch. Eine Leiste unten naehme der Flaeche die Haelfte --
+   sie steht deshalb rechts, und die Flaeche bekommt die volle Hoehe. */
+@media (orientation: landscape) and (max-height: 520px) {
+  html.handy .hawall-nav { position: static; }
+  html.handy body, html.handy.karte-gewaehlt body { padding-bottom: 0; padding-right: 252px; box-sizing: border-box; }
+  html.handy .handy-leiste {
+    left: auto; top: 0; width: 252px; box-sizing: border-box; overflow-y: auto;
+    border-top: none; border-left: 1px solid rgba(255,255,255,0.1);
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  html.handy .hl-ruhe { flex-direction: column; align-items: stretch; }
+  html.handy .hl-ruhe span { text-align: center; }
+  html.handy .hl-stellen { flex-direction: column; align-items: center; }
+  html.handy .hl-masse { align-self: stretch; }
+  html.handy .hl-taten { flex-wrap: wrap; }
+  html.handy .hl-taten #hlEinstellen { flex: 1 1 100%; }
+  html.handy .editor-topbar h1 { flex: 1 1 auto; }
+  html.handy .editor-topbar > div { width: auto; }
+}

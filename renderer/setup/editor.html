@@ -7,6 +7,7 @@
 <link rel="icon" href="/shared/marke.png">
 <link rel="stylesheet" href="/shared/nav.css">
 <link rel="stylesheet" href="/shared/dashboard.css">
+<link rel="stylesheet" href="editor-handy.css">
 <style>
   /* Die zwei Wege in die Kartenauswahl. Bewusst als Schalter und nicht als Aufklapper: Man
      soll beide sehen, auch wenn man nur einen benutzt -- sonst kennt den zweiten niemand. */
@@ -99,9 +100,14 @@
     <!-- EINE Flaeche, die das Panel abbildet: oben das Raster, unten der Streifen. Sie sind
          auf dem Geraet auch nicht zwei Bildschirme, sondern einer -- und genau so gehoeren
          sie auch hier untereinander, im selben Massstab. -->
+    <!-- Der Halter ist am Schreibtisch unsichtbar (display: contents). Am Handy traegt er
+         die SICHTBARE Groesse, waehrend die Flaeche darin in voller Groesse gesetzt und
+         verkleinert wird -- siehe arbeitsflaecheAnpassen() und editor-handy.css. -->
+    <div id="panelHalter">
     <div id="panelFlaeche">
       <div class="grid editor-canvas" id="grid"></div>
       <div class="unterleiste editor-canvas" id="unterleisteCanvas"></div>
+    </div>
     </div>
 
     <p class="flaeche-hinweis" id="platzHinweis"></p>
@@ -117,9 +123,45 @@
       <div class="eb-inhalt"><div id="kartenListe"></div></div>
     </details>
 
+  <!-- Nur am Handy sichtbar (editor-handy.css): die Bedienung der angetippten Karte. Auf
+       einer Karte, die dort 90 px breit ist, haben Griff, Zahnrad, Kopieren, Kreuz und
+       Groessenecke keinen Platz -- sie liegen deshalb hier unten, in Daumengroesse. -->
+  <div class="handy-leiste" id="handyLeiste">
+    <div class="hl-ruhe" id="hlRuhe">
+      <button type="button" id="hlNeu">+ Karte</button>
+      <span>Karte antippen, um sie zu bearbeiten</span>
+    </div>
+    <div class="hl-karte" id="hlKarte" hidden>
+      <div class="hl-kopf">
+        <div class="hl-titel"><b id="hlName"></b><span id="hlOrt"></span></div>
+        <select id="hlTyp" aria-label="Kartentyp"></select>
+        <button type="button" class="hl-zu" id="hlZu" aria-label="Auswahl aufheben">×</button>
+      </div>
+      <div class="hl-stellen" id="hlStellen">
+        <div class="hl-kreuz" aria-label="Verschieben">
+          <button type="button" data-zug="0,-1" class="hl-o" aria-label="Nach oben">↑</button>
+          <button type="button" data-zug="-1,0" class="hl-l" aria-label="Nach links">←</button>
+          <button type="button" data-zug="1,0" class="hl-r" aria-label="Nach rechts">→</button>
+          <button type="button" data-zug="0,1" class="hl-u" aria-label="Nach unten">↓</button>
+        </div>
+        <div class="hl-masse">
+          <div><span>Breite</span><button type="button" data-mass="-1,0" aria-label="Schmaler">−</button><b id="hlBreite">1</b><button type="button" data-mass="1,0" aria-label="Breiter">+</button></div>
+          <div><span>Höhe</span><button type="button" data-mass="0,-1" aria-label="Niedriger">−</button><b id="hlHoehe">1</b><button type="button" data-mass="0,1" aria-label="Höher">+</button></div>
+        </div>
+      </div>
+      <div class="hl-taten">
+        <button type="button" id="hlEinstellen">Einstellungen</button>
+        <button type="button" id="hlKopie">Kopieren</button>
+        <button type="button" id="hlWeg" class="hl-rot">Entfernen</button>
+      </div>
+      <div class="hl-meldung" id="hlMeldung" aria-live="polite"></div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="helpModal">
     <div class="modal">
       <h3>Hilfe</h3>
+      <p class="hilfe-handy">Karte antippen: Unten erscheinen die Knöpfe zum Verschieben, für Breite und Höhe, Einstellungen, Kopieren und Entfernen. Eine angetippte Karte lässt sich auch mit dem Finger ziehen, an der blauen Ecke ändert man ihre Größe.</p>
       <p>Am Griff (⋮⋮) frei an eine Position innerhalb der Arbeitsfläche ziehen – wie später auf dem echten Wall Display, nichts kann mehr aus dem Sichtbereich verschwinden.</p>
       <p>Ecke unten rechts ziehen, um Größe/Form frei zu ändern (auch hochkant).</p>
       <p>× entfernt eine Karte, ⚙ öffnet Karten-Einstellungen (u.a. Anzeigename), + fügt eine neue hinzu – erst Kartentyp, dann Entität wählen.</p>

@@ -172,7 +172,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
   /* Weniger Rand als bei den uebrigen Karten: Der Streifen ist nur ein paar Zentimeter hoch,
      und was hier an Polsterung steht, fehlt der Schrift. Aus fuenf Metern zaehlt jeder
      Millimeter Zeichenhoehe -- eine Uhr, die man suchen muss, ist keine. */
-  padding: 0.3vh 1.2vw;
+  padding: 0.3vh var(--karten-rand, 1.2vw);
 }
 .unterleiste > .card.type-clock .clock-time { font-size: clamp(2vh, 90cqmin, 8vh); }
 .unterleiste > .card.type-clock .clock-date {
@@ -181,7 +181,10 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
   white-space: nowrap;           /* "Samstag, 12. September 2026" darf nicht umbrechen */
 }
 
-.card { position: relative; container-type: size; border-radius: 22px; padding: 1.4vh 1.2vw;
+/* Der seitliche Rand haengt an der FENSTERBREITE (vw). --karten-rand gibt es nur, damit der
+   Karten-Editor am Handy ihn auf die Breite seiner verkleinerten Arbeitsflaeche beziehen kann;
+   ohne die Variable -- also auf der Wand -- bleibt es bei 1.2vw. */
+.card { position: relative; container-type: size; border-radius: 22px; padding: 1.4vh var(--karten-rand, 1.2vw);
   display: flex; flex-direction: column; justify-content: space-between; background: var(--panel2);
   border: 1px solid var(--card-border); box-shadow: 0 0.6vh 1.6vh rgba(0,0,0,0.18);
   backdrop-filter: var(--card-blur, none); -webkit-backdrop-filter: var(--card-blur, none);
@@ -1442,9 +1445,9 @@ body.ankuendigung-in-leiste .unterleiste > .card {
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none;
   align-items: center; justify-content: center; z-index: 30; }
 .modal-backdrop.show { display: flex; }
-.modal { background: var(--surface); border-radius: 14px; padding: 3vh 3vw; max-width: 60vw; color: var(--text); }
+.modal { background: var(--surface); border-radius: 14px; padding: calc(3 * var(--evh, 1vh)) 3vw; max-width: 60vw; color: var(--text); }
 .modal h3 { margin-top: 0; }
-.modal .close { margin-top: 2vh; background: #4f7cff; border: none; color: #fff; padding: 1vh 2vw;
+.modal .close { margin-top: calc(2 * var(--evh, 1vh)); background: #4f7cff; border: none; color: #fff; padding: calc(1 * var(--evh, 1vh)) 2vw;
   border-radius: 8px; cursor: pointer; }
 
 /* Editor-spezifisch (nur im Browser-Editor genutzt) */
@@ -1477,6 +1480,11 @@ body.ankuendigung-in-leiste .unterleiste > .card {
   justify-content: center; font-size: 4vh; color: var(--muted); cursor: pointer; grid-column: span 1; grid-row: span 1; }
 .add-tile:hover { color: var(--text); border-color: var(--text); }
 
+/* Die Dialoge des Editors rechnen mit --evh statt mit vh. Ohne die Variable IST das 1vh --
+   am Schreibtisch und auf der Wand aendert sich also nichts. Am Handy setzt
+   setup/editor-handy.css sie auf feste 11 px: Dort ist 1vh quer 3,6 px und hochkant 8 px,
+   und eine Liste in 5-px-Schrift waehlt niemand aus. max-height bleibt bewusst echtes vh --
+   das ist eine Grenze am Fenster, keine Schriftgroesse. */
 .picker-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.78); display: none;
   align-items: center; justify-content: center; z-index: 20; }
 .picker-backdrop.show { display: flex; }
@@ -1488,13 +1496,13 @@ body.ankuendigung-in-leiste .unterleiste > .card {
    des Entwurfs, und es liegt ohnehin nie eine Liste mit dreissig Zeilen darin. */
 .picker { background-color: var(--bg);
   background-image: linear-gradient(var(--surface), var(--surface)); border-radius: 14px;
-  padding: 2.4vh 2vw;
+  padding: calc(2.4 * var(--evh, 1vh)) 2vw;
   width: min(46vw, 560px); max-width: 92vw; max-height: 86vh;
   display: flex; flex-direction: column; color: var(--text);
-  border: 1px solid var(--card-border); box-shadow: 0 2vh 6vh rgba(0,0,0,0.5); }
+  border: 1px solid var(--card-border); box-shadow: 0 calc(2 * var(--evh, 1vh)) calc(6 * var(--evh, 1vh)) rgba(0,0,0,0.5); }
 @media (max-width: 900px) { .picker { width: 92vw; max-height: 90vh; } }
-.picker input[type="text"] { padding: 1vh; border-radius: 8px; border: 1px solid #444; background: var(--bg);
-  color: var(--text); margin-bottom: 1.4vh; font-size: 1.6vh; }
+.picker input[type="text"] { padding: calc(1 * var(--evh, 1vh)); border-radius: 8px; border: 1px solid #444; background: var(--bg);
+  color: var(--text); margin-bottom: calc(1.4 * var(--evh, 1vh)); font-size: calc(1.6 * var(--evh, 1vh)); }
 /* Die Liste bekam bisher keine begrenzte Hoehe: overflow-y stand zwar auf auto, aber der
    Zwischencontainer #entityStep war ein normaler Block. Die Liste wuchs damit ueber den Dialog
    hinaus, statt zu scrollen -- bei vielen Entitaeten kam man an die unteren nicht heran.
@@ -1507,43 +1515,43 @@ body.ankuendigung-in-leiste .unterleiste > .card {
 #entityStep[style*="display: none"], #entityStep[style*="display:none"],
 #entitaetStep[style*="display: none"], #entitaetStep[style*="display:none"] { display: none !important; }
 .picker-list { overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
-.picker-item { display: flex; justify-content: space-between; align-items: center; gap: 1vh;
-  padding: 1.4vh 0.8vh; min-height: 4.4vh; border-bottom: 1px solid #383b42;
-  cursor: pointer; font-size: 1.5vh; }
+.picker-item { display: flex; justify-content: space-between; align-items: center; gap: calc(1 * var(--evh, 1vh));
+  padding: calc(1.4 * var(--evh, 1vh)) calc(0.8 * var(--evh, 1vh)); min-height: calc(4.4 * var(--evh, 1vh)); border-bottom: 1px solid #383b42;
+  cursor: pointer; font-size: calc(1.5 * var(--evh, 1vh)); }
 .picker-item:hover { background: var(--bg); }
-.picker-item .domain { color: var(--muted); font-size: 1.2vh; }
-.picker-close { margin-top: 1.4vh; align-self: flex-end; background: #444; border: none; color: #fff;
-  padding: 0.8vh 1.6vw; border-radius: 8px; cursor: pointer; }
-.type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1vh; overflow-y: auto; flex: 1; min-height: 0; }
-.type-tile { display: flex; flex-direction: column; align-items: center; gap: 0.6vh; padding: 1.6vh 0.6vh;
+.picker-item .domain { color: var(--muted); font-size: calc(1.2 * var(--evh, 1vh)); }
+.picker-close { margin-top: calc(1.4 * var(--evh, 1vh)); align-self: flex-end; background: #444; border: none; color: #fff;
+  padding: calc(0.8 * var(--evh, 1vh)) 1.6vw; border-radius: 8px; cursor: pointer; }
+.type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(1 * var(--evh, 1vh)); overflow-y: auto; flex: 1; min-height: 0; }
+.type-tile { display: flex; flex-direction: column; align-items: center; gap: calc(0.6 * var(--evh, 1vh)); padding: calc(1.6 * var(--evh, 1vh)) calc(0.6 * var(--evh, 1vh));
   background: var(--bg); border-radius: 10px; cursor: pointer; color: var(--text); border: 1px solid #383b42; }
 .type-tile:hover { border-color: #4f7cff; }
-.type-tile svg { width: 2.8vh; height: 2.8vh; }
-.type-tile span { font-size: 1.2vh; text-align: center; }
-.picker-back { background: none; border: none; color: #4f7cff; cursor: pointer; font-size: 1.3vh;
-  padding: 0; margin-bottom: 0.8vh; display: block; }
-.save-btn { background: #4f7cff; border: none; color: #fff; padding: 0.8vh 1.6vw; border-radius: 8px;
-  cursor: pointer; font-size: 1.5vh; }
+.type-tile svg { width: calc(2.8 * var(--evh, 1vh)); height: calc(2.8 * var(--evh, 1vh)); }
+.type-tile span { font-size: calc(1.2 * var(--evh, 1vh)); text-align: center; }
+.picker-back { background: none; border: none; color: #4f7cff; cursor: pointer; font-size: calc(1.3 * var(--evh, 1vh));
+  padding: 0; margin-bottom: calc(0.8 * var(--evh, 1vh)); display: block; }
+.save-btn { background: #4f7cff; border: none; color: #fff; padding: calc(0.8 * var(--evh, 1vh)) 1.6vw; border-radius: 8px;
+  cursor: pointer; font-size: calc(1.5 * var(--evh, 1vh)); }
 
 /* Karten-Einstellungsdialog (z.B. Gauge: Suffix, Min/Max, Farbschwellen) */
-.settings-modal { background: var(--surface); border-radius: 14px; padding: 2.4vh 2vw; width: 32vw;
+.settings-modal { background: var(--surface); border-radius: 14px; padding: calc(2.4 * var(--evh, 1vh)) 2vw; width: 32vw;
   max-height: 80vh; overflow-y: auto; color: var(--text); }
-.settings-modal h3 { margin-top: 0; font-size: 1.8vh; }
-.settings-modal label { display: block; margin: 1.2vh 0 0.4vh; font-size: 1.3vh; color: var(--muted); }
+.settings-modal h3 { margin-top: 0; font-size: calc(1.8 * var(--evh, 1vh)); }
+.settings-modal label { display: block; margin: calc(1.2 * var(--evh, 1vh)) 0 calc(0.4 * var(--evh, 1vh)); font-size: calc(1.3 * var(--evh, 1vh)); color: var(--muted); }
 .settings-modal input[type="text"], .settings-modal input[type="number"] {
-  width: 100%; padding: 0.8vh; border-radius: 6px; border: 1px solid #444; background: var(--bg);
-  color: var(--text); font-size: 1.4vh; }
-.settings-modal .row2 { display: flex; gap: 1vh; }
+  width: 100%; padding: calc(0.8 * var(--evh, 1vh)); border-radius: 6px; border: 1px solid #444; background: var(--bg);
+  color: var(--text); font-size: calc(1.4 * var(--evh, 1vh)); }
+.settings-modal .row2 { display: flex; gap: calc(1 * var(--evh, 1vh)); }
 .settings-modal .row2 > div { flex: 1; }
-.threshold-row { display: flex; gap: 0.6vh; align-items: center; margin-top: 0.6vh; }
+.threshold-row { display: flex; gap: calc(0.6 * var(--evh, 1vh)); align-items: center; margin-top: calc(0.6 * var(--evh, 1vh)); }
 .threshold-row input[type="number"] { flex: 1; }
-.threshold-row input[type="color"] { width: 4vh; height: 3.4vh; border: none; border-radius: 6px; padding: 0; cursor: pointer; }
-.threshold-row .remove-threshold { width: 2.6vh; height: 2.6vh; border-radius: 50%; background: #444; color: #fff;
+.threshold-row input[type="color"] { width: calc(4 * var(--evh, 1vh)); height: calc(3.4 * var(--evh, 1vh)); border: none; border-radius: 6px; padding: 0; cursor: pointer; }
+.threshold-row .remove-threshold { width: calc(2.6 * var(--evh, 1vh)); height: calc(2.6 * var(--evh, 1vh)); border-radius: 50%; background: #444; color: #fff;
   border: none; cursor: pointer; flex-shrink: 0; }
-.add-threshold { margin-top: 0.8vh; background: var(--panel2); color: var(--text); border: 1px dashed var(--muted);
-  border-radius: 8px; padding: 0.6vh 1.2vh; cursor: pointer; font-size: 1.3vh; }
-.settings-modal .actions { display: flex; justify-content: flex-end; gap: 1vh; margin-top: 2vh; }
-.settings-modal .actions button { padding: 0.8vh 1.6vh; border-radius: 8px; border: none; cursor: pointer; font-size: 1.4vh; }
+.add-threshold { margin-top: calc(0.8 * var(--evh, 1vh)); background: var(--panel2); color: var(--text); border: 1px dashed var(--muted);
+  border-radius: 8px; padding: calc(0.6 * var(--evh, 1vh)) calc(1.2 * var(--evh, 1vh)); cursor: pointer; font-size: calc(1.3 * var(--evh, 1vh)); }
+.settings-modal .actions { display: flex; justify-content: flex-end; gap: calc(1 * var(--evh, 1vh)); margin-top: calc(2 * var(--evh, 1vh)); }
+.settings-modal .actions button { padding: calc(0.8 * var(--evh, 1vh)) calc(1.6 * var(--evh, 1vh)); border-radius: 8px; border: none; cursor: pointer; font-size: calc(1.4 * var(--evh, 1vh)); }
 .settings-modal .btn-save { background: #4f7cff; color: #fff; }
 .settings-modal .btn-cancel { background: #444; color: #fff; }
 

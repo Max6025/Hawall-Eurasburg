@@ -62,7 +62,8 @@ test('Der Editor lädt die Symbolpfade -- sonst zeigt er etwas anderes als die W
   assert.match(editor, /function mdiPfadeLaden\(\)/, 'der Editor kann die Pfade nicht laden');
   assert.match(editor, /DashboardRender\.brauchtMdi\(/, 'er fragt nicht, ob er sie braucht');
   // Vor dem ersten buildCard, nicht danach: Nachgeladen nützt dem schon gezeichneten Bild nichts.
-  const i = editor.indexOf('async function render()');
+  const i = editor.indexOf('async function renderJetzt()');
+  assert.ok(i > 0, 'renderJetzt() fehlt');
   const vorKarten = editor.slice(i, editor.indexOf('buildCard(', i));
   assert.ok(vorKarten.includes('await mdiPfadeLaden()'),
     'die Pfade müssen VOR der ersten Karte da sein');
