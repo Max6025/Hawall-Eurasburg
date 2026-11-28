@@ -70,6 +70,44 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Die Einrichtung läuft am Handy — und der Editor hat dort einen eigenen Modus (seit 1.0.53).**
+  Gewünscht am 2026-11-28: „für den Desktop so wie immer, aber halt auch fürs Handy … solche
+  Sachen nicht wegfallen lassen“. Alles Handy-Spezifische steht hinter einer Abfrage
+  (`max-width: 760px`, in `nav.css` und im Editor zusätzlich „flach“ für ein quer gehaltenes
+  Handy) bzw. hinter `html.handy` — wer dort etwas ändert, ändert den Schreibtisch nicht, und
+  umgekehrt. Was man wissen muss:
+  - *Die Arbeitsfläche wird am Handy groß gesetzt und verkleinert, nicht klein gesetzt.* Die
+    Karten rechnen in `vh`; in einem 250 px hohen Kasten stünde Schrift für ein 800 px hohes
+    Fenster. `arbeitsflaecheAnpassen()` gibt der Fläche die Höhe von 100vh (gemessen, nicht
+    `innerHeight` — Adressleiste) und schrumpft sie per `transform`. `--karten-rand` rechnet den
+    einzigen `vw`-Wert der Karte auf die Fläche um, `--massstab` hält Rahmen und Größenecke der
+    gewählten Karte auf dem Bildschirm gleich groß.
+  - *Die Bedienung liegt in der Leiste unten (`#handyLeiste`), nicht auf der Karte.* Antippen
+    wählt, dann Pfeile, Breite/Höhe, Typ, Einstellungen, Kopieren, Entfernen. Jede neue
+    Kartenaktion am Schreibtisch braucht dort ihr Gegenstück (`test/handy.test.js` zählt nach).
+    Nur die gewählte Karte hat `touch-action: none` — sonst kommt man mit dem Daumen auf der
+    Fläche nicht mehr nach unten.
+  - *`#panelHalter` ist am Schreibtisch `display: contents` und hat `clientWidth` 0.* Beim
+    Einbau wurde er zuerst gemessen, die Fläche war am Schreibtisch 300 px breit. Gemessen wird
+    der Kasten UM den Halter.
+  - *Die Dialoge des Editors rechnen mit `--evh` statt `vh`* (Rückfall `1vh`, also überall sonst
+    unverändert); am Handy sind das feste 11 px. Neue Inline-Stile in `editor.js` deshalb als
+    `calc(n * var(--evh, 1vh))` schreiben, nicht als `n vh` — quer ist 1vh am Handy 3,6 px.
+  - *Die Zeilenhöhe beim Ziehen wird gemessen (`rasterMasse()`).* Vorher kam sie aus
+    `grid-auto-rows`, dort steht im Editor `1fr`, `parseFloat` machte 1 daraus — senkrecht sprang
+    die Karte nach einem Fingerbreit um mehrere Zeilen. Das galt auch am Schreibtisch.
+  - *`render()` läuft als Kette.* Zwei gleichzeitige Aufbauten hängten jede Karte doppelt an;
+    am Handy genügen dafür zwei schnelle Tipps auf einen Pfeil.
+  - *Die Live-Ansicht leitet am Handy auf `/live-handy` um* (Skript im Kopf von
+    `dashboard.html`, nie bei `file://`, nie im Rahmen): dieselbe Seite in einem iframe in
+    Panelgröße, als Ganzes verkleinert. Im iframe stimmen `vh` UND `vw` — deshalb dort der
+    Rahmen und im Editor nur die Umrechnung.
+  - *Ausprobieren ohne Gerät:* `node .scratch/handy/vorschau.js` liefert die Seiten aus dem
+    Projekt und holt `/api/…` lesend vom Panel (Schreiben wird abgewiesen);
+    `editor.html?handy` erzwingt den Modus, weil sich „mit dem Finger bedient“ am Rechner nicht
+    nachstellen lässt. **Am echten Handy ist das nicht geprüft** — nur im Browser bei 390 × 800
+    und 800 × 360.
+
 - **„Wach" heißt nicht „zu sehen": Chromium zeichnet nicht, wenn es das Fenster für verdeckt
   hält.** Gemeldet am 2026-11-28: angetippt, die Helligkeit ging hoch, aber auf der Wand blieb das
   Bild des Bildschirmschoners stehen, nichts reagierte sichtbar — und dazu kamen die Geräusche
@@ -1674,7 +1712,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-711 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+721 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
