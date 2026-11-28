@@ -57,6 +57,39 @@
     reiter.appendChild(fragment);
   }
 
+  // --- Am Handy: der Menueknopf ------------------------------------------------------------
+  //
+  // Auf einem schmalen Bildschirm klappen die Reiter hinter einem Knopf zusammen (nav.css).
+  // Der Knopf traegt den Namen der AKTUELLEN Seite: So sieht man, wo man ist, ohne die Liste
+  // aufzuklappen -- genau das, was die farbige Pille in der breiten Leiste leistet.
+  const leisteFuerMenue = document.querySelector('.hawall-nav');
+  if (leisteFuerMenue && reiter) {
+    const knopf = document.createElement('button');
+    knopf.type = 'button';
+    knopf.className = 'hawall-nav-menue';
+    knopf.setAttribute('aria-expanded', 'false');
+    knopf.setAttribute('aria-label', 'Seiten anzeigen');
+    const aktiv = reiter.querySelector('a.active');
+    knopf.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+      + 'stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span></span>';
+    knopf.querySelector('span').textContent = aktiv ? aktiv.textContent : 'Menü';
+    const schalten = (auf) => {
+      leisteFuerMenue.classList.toggle('offen', auf);
+      knopf.setAttribute('aria-expanded', auf ? 'true' : 'false');
+    };
+    knopf.addEventListener('click', (e) => {
+      e.stopPropagation();
+      schalten(!leisteFuerMenue.classList.contains('offen'));
+    });
+    // Daneben getippt: wieder zu. Eine aufgeklappte Liste, die man nur ueber denselben Knopf
+    // loswird, verdeckt am Handy die halbe Seite.
+    document.addEventListener('click', (e) => {
+      if (!leisteFuerMenue.contains(e.target)) schalten(false);
+    });
+    leisteFuerMenue.insertBefore(knopf, reiter);
+    leisteFuerMenue.classList.add('mit-menue');
+  }
+
   // --- Akkustand des Panels ---------------------------------------------------------------
   //
   // Diese Seite laeuft auf einem anderen Geraet als das Panel: navigator.getBattery() wuerde

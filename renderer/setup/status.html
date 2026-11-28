@@ -73,6 +73,16 @@
   button.gefaehrlich { border: 1px solid #a8514b; background: transparent; color: #f0a9a4; }
   button.gefaehrlich.scharf { background: #a8514b; color: #fff; border-color: #a8514b; }
   .status-fuss .stand { font-size: 0.8rem; color: var(--muted); }
+
+  /* Am Handy: weniger Rand um die Kaesten, und ein langer Wert ("keiner seit dem ...") bricht
+     unter seinen Titel um, statt rechts aus dem Kasten zu laufen. */
+  @media (max-width: 760px) {
+    .urteil { padding: 1.1rem 1rem; gap: 0.9rem; border-radius: 16px; }
+    .status-karte { padding: 1.1rem 1rem; border-radius: 16px; }
+    .zeile-kopf { flex-wrap: wrap; gap: 0.1rem 1rem; }
+    .zeile-wert { min-width: 0; overflow-wrap: anywhere; }
+    .status-fuss button { max-width: none; }
+  }
 </style>
 </head>
 <body>

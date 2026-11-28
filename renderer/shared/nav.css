@@ -38,3 +38,42 @@
 .hawall-nav-akku em { font-style: normal; opacity: 0.65; }
 .hawall-nav-akku.laedt { color: #6fd39a; border-color: rgba(111,211,154,0.35); }
 .hawall-nav-akku.schwach { color: #ffb23d; border-color: rgba(255,178,61,0.4); }
+
+/* --- Am Handy: ein Menueknopf statt acht Reiter -------------------------------------------
+   Acht Reiter brachen auf einem Handy in drei Zeilen um, dazu Marke und Akku -- die Leiste
+   war 190 px hoch und klebte oben fest: ein Viertel des Bildschirms, bevor die Seite
+   anfing. Jetzt steht dort EINE Zeile (Marke, Akku, Knopf mit dem Namen der aktuellen
+   Seite), und die Reiter klappen als Liste mit grossen Zeilen darunter auf.
+
+   Der Knopf kommt aus nav.js. Laedt das Skript nicht, gibt es ihn nicht, `mit-menue` fehlt,
+   und die Reiter bleiben wie bisher umgebrochen stehen -- hoch, aber benutzbar. */
+.hawall-nav-menue { display: none; }
+/* Schmal ODER flach: Ein quer gehaltenes Handy ist 800 px breit, aber nur 360 hoch -- drei
+   Zeilen Reiter naehmen dort die halbe Hoehe. */
+@media (max-width: 760px), (max-height: 520px) {
+  .hawall-nav.mit-menue { flex-wrap: wrap; height: auto; min-height: 52px; padding: 0.45rem 12px; gap: 0.5rem; }
+  /* Grundbreite 0: Die Marke nimmt, was Akku und Knopf uebrig lassen, und kuerzt sich notfalls
+     -- mit `auto` braeche stattdessen der Knopf in eine zweite Zeile um. */
+  .hawall-nav.mit-menue .hawall-nav-brand { font-size: 1rem; flex: 1 1 0; min-width: 0; }
+  .hawall-nav.mit-menue .hawall-nav-brand { overflow: hidden; text-overflow: ellipsis; }
+  .hawall-nav.mit-menue .hawall-nav-akku { order: 2; padding: 0.3rem 0.55rem; }
+  .hawall-nav.mit-menue .hawall-nav-akku em { display: none; }
+  .hawall-nav.mit-menue .hawall-nav-menue {
+    order: 3; display: flex; align-items: center; gap: 0.45rem;
+    margin: 0; padding: 0 0.85rem; min-height: 40px; width: auto;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,0.12);
+    background: #17181c; color: #fff; font: 600 0.85rem 'Segoe UI', Arial, sans-serif;
+    white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .hawall-nav-menue svg { width: 1.05rem; height: 1.05rem; flex-shrink: 0; }
+  .hawall-nav.mit-menue .hawall-nav-links {
+    order: 4; display: none; width: 100%; margin: 0.1rem 0 0.35rem;
+    flex-direction: column; flex-wrap: nowrap; gap: 2px; justify-content: flex-start;
+    max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); overflow-y: auto;
+  }
+  .hawall-nav.mit-menue.offen .hawall-nav-links { display: flex; }
+  .hawall-nav.mit-menue .hawall-nav-links a {
+    display: flex; align-items: center; min-height: 46px; padding: 0 0.9rem;
+    font-size: 0.98rem; border-radius: 12px; color: #d5d8df;
+  }
+}

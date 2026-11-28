@@ -27,7 +27,8 @@ h2 { font-size: 1.05rem; color: var(--text); font-weight: 600; opacity: 0.85; }
 .step { display: none; }
 .step.active { display: block; }
 label { display: block; margin: 1rem 0 0.35rem; font-size: 0.85rem; color: var(--muted); font-weight: 500; }
-input[type="text"], input[type="password"], input[type="number"], input[type="time"], select {
+input[type="text"], input[type="password"], input[type="number"], input[type="time"],
+input[type="email"], select {
   width: 100%; padding: 0.65rem 0.75rem; border: 1px solid var(--card-border); border-radius: 10px; font-size: 0.95rem;
   background: var(--bg); color: var(--text); transition: border-color 0.15s, background 0.15s; font-family: inherit;
 }
@@ -118,4 +119,36 @@ button:disabled { background: rgba(79,124,255,0.35); cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
   .einstellungsblock > summary::before { transition: none; }
+}
+
+/* --- Am Handy ------------------------------------------------------------------------------
+   Die Einrichtung wird meistens vom Sofa aus mit dem Handy gemacht, nicht am Schreibtisch.
+   Vorher gingen dort links und rechts je 67 px fuer zwei ineinanderliegende Raender drauf --
+   von 390 px blieben 256 fuer den Inhalt. Hier: ein schmaler Rand, Felder und Knoepfe so
+   gross, dass ein Daumen sie trifft (46 px), und Schrift in Feldern mit 16 px, weil ein
+   iPhone sonst beim Antippen in die Seite hineinzoomt und man danach zurueckzoomen muss.
+
+   Am Schreibtisch aendert sich nichts: Alles hier steht in dieser einen Abfrage. */
+@media (max-width: 760px) {
+  .page-content { padding: 0.9rem 10px 2.2rem; }
+  .wizard { padding: 1.25rem 1.05rem 1.4rem; border-radius: 16px; margin-bottom: 1rem; }
+  h1 { font-size: 1.25rem; }
+  input[type="text"], input[type="password"], input[type="number"], input[type="time"],
+  input[type="email"], input[type="search"], input[type="url"], select, textarea {
+    font-size: 16px; min-height: 46px;
+  }
+  button { min-height: 46px; padding: 0.7rem 1.1rem; }
+  /* Zwei Felder nebeneinander sind auf 330 px zwei Felder, in die nichts hineinpasst. */
+  .row2 { flex-direction: column; gap: 0; }
+  .entity-list { max-height: 50vh; }
+  .entity-item { padding: 0.75rem 0.8rem; }
+  .entity-item input { min-height: 0; width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+  .room-item { flex-wrap: wrap; }
+  .room-item input { width: 100%; }
+  .einstellungsblock > summary { padding: 0.95rem 0.9rem 0.95rem 2.2rem; }
+  .einstellungsblock > summary::before { left: 0.9rem; }
+  .eb-inhalt { padding: 0.2rem 0.9rem 1rem; }
+  /* Der Speicherknopf klebt am unteren Rand und reicht bis an die Kanten des Kastens --
+     die Abstaende folgen dem schmaleren Kasten oben. */
+  .speicherleiste { margin: 1.2rem -1.05rem -1.4rem; padding: 0.8rem 1.05rem calc(0.8rem + env(safe-area-inset-bottom, 0px)); }
 }
