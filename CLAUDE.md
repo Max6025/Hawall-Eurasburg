@@ -70,6 +70,17 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Windows-Update ist auf dem Panel abgeschaltet (seit 2026-12-05, auf Wunsch).** Gesetzt mit
+  `werkzeuge/windows-updates-aus.ps1` (liegt auch im Benutzerordner des Panels): Richtlinien
+  unter `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` (kein automatisches Laden,
+  kein Neustart, keine Treiber, Fassung 25H2 festgehalten) und die Dienste `wuauserv`, `UsoSvc`,
+  `DoSvc`, `WaaSMedicSvc` auf Starttyp 4. Nach dem Neustart gelesen: alle vier gestoppt und
+  gesperrt. Zwölf geplante Aufgaben (UpdateOrchestrator, WaaSMedic) sind von Windows geschützt
+  und weiter aktiv — sie finden nur keinen Dienst mehr vor. **Nicht beobachtet ist, ob Windows
+  die Sperre über Tage selbst zurückdreht**; nachsehen mit `sc qc wuauserv` (lesen, nie
+  `sc start` — das hat beim Einrichten zwei Dienste wieder angeworfen). Folge: keine
+  Sicherheitskorrekturen und keine Defender-Signaturen mehr. Zurück: `windows-updates-an.ps1`.
+
 - **Der Rückfallweg der Panel-Steuerung hat das Gerät erdrückt: 327 PowerShell-Prozesse (behoben
   in 1.0.55).** Das war die Ursache von „seit dem Windows-Update hängt alles“ am 2026-12-05,
   nicht Windows selbst. Kette: Nach dem Update kam PowerShell beim App-Start nicht in zehn

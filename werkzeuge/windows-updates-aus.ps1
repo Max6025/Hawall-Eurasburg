@@ -49,6 +49,12 @@ Setze 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownlo
 
 # 2. Dienste anhalten und sperren. Ueber die Registrierung, weil Windows den Starttyp des
 #    Reparaturdienstes (WaaSMedicSvc) ueber die Dienstverwaltung nicht aendern laesst.
+#
+#    WICHTIG: Die Dienstverwaltung liest diese Werte erst beim naechsten Start von Windows.
+#    Bis dahin lassen sich die Dienste noch starten -- beim ersten Einsatz am 2026-12-05 hat
+#    ein Gegentest mit `sc start` zwei von ihnen prompt wieder angeworfen. Also: nach diesem
+#    Skript das Geraet neu starten, und die Sperre mit `sc qc <dienst>` LESEN, nie mit
+#    `sc start` ausprobieren.
 foreach ($d in $dienste) {
   Stop-Service -Name $d -Force -ErrorAction SilentlyContinue
   try { Set-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$d" -Name Start -Value 4 -ErrorAction Stop }
@@ -58,8 +64,9 @@ foreach ($d in $dienste) {
 # 3. Die geplanten Aufgaben, die Update und Neustart anstossen.
 foreach ($p in $aufgabenPfade) {
   Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue | ForEach-Object {
+    $name = $_.TaskName   # im catch ist $_ der Fehler, nicht mehr die Aufgabe
     try { $_ | Disable-ScheduledTask -ErrorAction Stop | Out-Null }
-    catch { Write-Output "Aufgabe $($_.TaskName) liess sich nicht abschalten (von Windows geschuetzt)" }
+    catch { Write-Output "Aufgabe $name liess sich nicht abschalten (von Windows geschuetzt)" }
   }
 }
 
@@ -73,3 +80,4 @@ foreach ($d in $dienste) {
 $an = @(foreach ($p in $aufgabenPfade) { Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue | Where-Object State -ne 'Disabled' })
 Write-Output ("Aufgaben noch aktiv: {0} {1}" -f $an.Count, (($an | ForEach-Object TaskName) -join ', '))
 Write-Output ("Richtlinie NoAutoUpdate: {0}" -f (Get-ItemProperty "$wu\AU").NoAutoUpdate)
+Write-Output 'Jetzt das Geraet neu starten -- erst danach gilt die Sperre der Dienste.'
