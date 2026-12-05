@@ -142,6 +142,7 @@
   </div>
 
 <script src="shared/dashboard-render.js"></script>
+<script src="shared/angleichen.js"></script>
 <script src="shared/akku.js"></script>
 <script src="shared/markdown.js"></script>
 <script src="shared/buehne.js"></script>
@@ -1818,6 +1819,9 @@ let schoner = null;
 // angefordert hat. Null heisst fuer sollSchonen() ausdruecklich "schonen".
 let letzteBedienung = 0;
 let schonerKartenStand = '';   // woraus die Karten zuletzt gebaut wurden
+let schonerKartenStaende = new Map();   // je Karte: woraus sie zuletzt gebaut wurde
+let schonerKartenKnoten = new Map();    // je Karte: der Knoten, der auf der Flaeche steht
+let schonerLauf = 0;                    // zaehlt die Laeufe von schonerKartenBauen()
 let schonerLayout = null;
 
 function schonerPruefen() {
@@ -1910,7 +1914,7 @@ function schonerHintergrundAnwenden() {
 async function schonerKartenBauen() {
   const flaeche = schoner.kartenFlaeche();
   const id = String(config.schonerDashboard || '').trim();
-  if (!id) { flaeche.innerHTML = ''; schonerKartenStand = ''; return; }
+  if (!id) { flaeche.innerHTML = ''; schonerKartenStand = ''; schonerKartenKnoten = new Map(); return; }
 
   let layout = schonerLayout;
   if (!layout) {
@@ -1926,21 +1930,56 @@ async function schonerKartenBauen() {
     return;
   }
 
-  // Nur bei echter Aenderung neu bauen. Der Schoner wird alle fuenf Sekunden geprueft; ohne
-  // diese Sperre baute er sich dauernd neu auf, und eine Uhr darin spraenge sichtbar.
-  const stand = JSON.stringify(layout.map(e => {
-    const s = statesById[e.entity_id];
-    return [e.entity_id, s && s.state, s && s.attributes];
-  }));
-  if (stand === schonerKartenStand && flaeche.children.length) return;
-  schonerKartenStand = stand;
-
   // Ohne Zustaende gibt es nichts zu zeigen. Lieber die alten Karten stehen lassen als eine
   // Flaeche voller Striche -- beim Start ist statesById noch leer.
-  const kartenEintraege = layout.filter(e => !e.unterleiste);   // die Unterleiste gibt es hier nicht
+  const hell = document.body.classList.contains('light-theme');
   const ohneEntitaet = ['clock', 'navigate', 'energy', 'photo', 'quicktiles'];
   const typVon = (e) => e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id]);
-  if (!kartenEintraege.some(e => ohneEntitaet.includes(typVon(e)) || statesById[e.entity_id])) return;
+  const kartenEintraege = layout.filter(e => !e.unterleiste)   // die Unterleiste gibt es hier nicht
+    .filter(e => ohneEntitaet.includes(typVon(e)) || statesById[e.entity_id]);
+  if (!kartenEintraege.length) return;
+
+  // Wie auf dem Dashboard: Sensorkarten sind der Sammelfall und saehen sonst alle gleich aus.
+  // Die Zuordnung braucht die NACHBARN, kann also nicht in buildCard passieren.
+  const sensorFarben = DashboardRender.sensorAkzente(
+    kartenEintraege.filter(e => typVon(e) === 'sensor').map(e => e.entity_id), hell);
+
+  // Woraus jede EINZELNE Karte entsteht. Gleich geblieben heisst: nicht bauen, nicht anfassen.
+  // Energiefluss und Schnellkacheln haengen an fremden Entitaeten -- deren Zustaende gehen mit
+  // hinein, sonst blieben diese Karten auf dem Stand von irgendwann stehen.
+  const staende = new Map();
+  for (const entry of kartenEintraege) {
+    const type = typVon(entry);
+    const s = ohneEntitaet.includes(type) ? null : statesById[entry.entity_id];
+    const einst = entry.settings || {};
+    const fremde = type === 'energy'
+      ? [einst.gridEntity, einst.gridReturnEntity, einst.solarEntity, einst.batteryEntity,
+        einst.batterySocEntity, einst.energyHomeEntity, einst.wallboxEntity]
+      : type === 'quicktiles' ? (Array.isArray(einst.tiles) ? einst.tiles : []).map(t => t && t.mediaPlayerEntity)
+        : [];
+    staende.set(entry.entity_id, JSON.stringify([
+      type, hell, entry, s && s.state, s && s.attributes,
+      torZeiten[entry.entity_id], sensorFarben[entry.entity_id], haNamen[entry.entity_id],
+      fremde.map(id => { const f = id && statesById[id]; return f ? [f.state, f.attributes] : null; })
+    ]));
+  }
+
+  // Nur bei echter Aenderung etwas tun. Der Schoner wird alle fuenf Sekunden geprueft.
+  const stand = Array.from(staende.values()).join('\n');
+  if (stand === schonerKartenStand && flaeche.children.length) return;
+
+  // --- Erst alles bauen, dann in einem Zug einsetzen ----------------------------------------
+  //
+  // Frueher stand hier `flaeche.innerHTML = ''` und danach eine Schleife, die zwischen zwei
+  // Karten auf Verlauf und Vorhersage wartete. Auf der Wand verschwanden dadurch bei JEDER
+  // Aenderung eines Sensors alle Karten und kamen der Reihe nach wieder -- gemeldet als "laedt
+  // alle Cards neu". Jetzt:
+  //   1. Gewartet wird nur hier oben, solange die Flaeche unveraendert dasteht.
+  //   2. Gebaut wird nur die Karte, deren eigener Zustand sich geaendert hat -- und nur als
+  //      Vorlage, die nie eingehaengt wird.
+  //   3. Die stehende Karte wird an die Vorlage angeglichen (angleichen.js): Es aendert sich
+  //      der eine Textknoten mit der Zahl, alles andere bleibt, auch laufende Bewegungen.
+  const lauf = ++schonerLauf;
 
   // Symbole aus Home Assistant liegen in einer erzeugten 2,6-MB-Datei, die nur bei Bedarf
   // nachgeladen wird. Ohne diesen Aufruf bleibt eine Sensorkarte hier ohne Symbol.
@@ -1949,17 +1988,18 @@ async function schonerKartenBauen() {
     await mdiPfadeLaden();
   }
 
-  // Wie auf dem Dashboard: Sensorkarten sind der Sammelfall und saehen sonst alle gleich aus.
-  // Die Zuordnung braucht die NACHBARN, kann also nicht in buildCard passieren.
-  const sensorFarben = DashboardRender.sensorAkzente(
-    kartenEintraege.filter(e => typVon(e) === 'sensor').map(e => e.entity_id),
-    document.body.classList.contains('light-theme'));
-
-  flaeche.innerHTML = '';
+  const soll = [];
   for (const entry of kartenEintraege) {
     const type = typVon(entry);
     const s = ohneEntitaet.includes(type) ? null : statesById[entry.entity_id];
-    if (!ohneEntitaet.includes(type) && !s) continue;
+    const einst = entry.settings || {};
+    const steht = schonerKartenKnoten.get(entry.entity_id);
+    if (steht && steht.parentNode === flaeche
+        && schonerKartenStaende.get(entry.entity_id) === staende.get(entry.entity_id)) {
+      soll.push({ schluessel: entry.entity_id, vorlage: null });
+      continue;
+    }
+
     // Die Karten zeigen hier nur. Bedienbar sind sie nicht, weil der Schoner jeden
     // pointerdown abfaengt (stopPropagation in bildschirmschoner.js) -- wer im Vorbeigehen
     // die Wand streift, soll nicht das Licht ausschalten. Der erste Tipp weckt, immer.
@@ -1968,21 +2008,36 @@ async function schonerKartenBauen() {
     // Karte die Entitaets-ID statt des Namens; fehlte `settings`, waeren alle Einstellungen
     // der Karte wirkungslos -- eingestellt im Editor, ohne Wirkung auf dem Schoner. Genau so
     // war es in 1.0.2. Wer render() um eine Option ergaenzt, ergaenzt sie hier mit.
-    flaeche.appendChild(buildCard(entry.entity_id, s, type,
-      DashboardRender.schonerSpanne(resolveSpan(entry, type)), {
-        editable: false,
-        ...(await kartenZusatz(entry, type)),
-        apiBase: API,
-        photoVersion: type === 'photo' ? (entry.settings || {}).photoVersion : null,
-        statesById,
-        namen: haNamen,
-        torZeiten: torZeiten[entry.entity_id],
-        akzent: sensorFarben[entry.entity_id],
-        settings: entry.settings || {}
-        // Bewusst OHNE callbacks: Was hier nicht schalten kann, schaltet auch nicht
-        // versehentlich, falls der Schoner einen Tipp einmal doch durchlaesst.
-      }));
+    const zusatz = await kartenZusatz(entry, type);
+    soll.push({
+      schluessel: entry.entity_id,
+      vorlage: buildCard(entry.entity_id, s, type,
+        DashboardRender.schonerSpanne(resolveSpan(entry, type)), {
+          editable: false,
+          ...zusatz,
+          apiBase: API,
+          photoVersion: type === 'photo' ? einst.photoVersion : null,
+          statesById,
+          namen: haNamen,
+          torZeiten: torZeiten[entry.entity_id],
+          akzent: sensorFarben[entry.entity_id],
+          settings: einst
+          // Bewusst OHNE callbacks: Was hier nicht schalten kann, schaltet auch nicht
+          // versehentlich, falls der Schoner einen Tipp einmal doch durchlaesst. Und nur
+          // deshalb darf die stehende Karte angeglichen statt getauscht werden -- siehe
+          // angleichen.js.
+        })
+    });
   }
+
+  // Waehrend hier gewartet wurde, hat ein neuerer Lauf begonnen: Er hat die neueren Zustaende
+  // und setzt ein. Zwei Laeufe, die beide einsetzen, wuerfen ihre Karten durcheinander.
+  if (lauf !== schonerLauf) return;
+
+  // Ab hier ohne Warten -- der Browser zeichnet erst, wenn alles steht.
+  schonerKartenKnoten = AngleichenModul.listeAngleichen(flaeche, soll, schonerKartenKnoten);
+  schonerKartenStaende = staende;
+  schonerKartenStand = stand;
 }
 
 /** Aufwecken: Dashboard sofort zeigen, frisch, und die Frist neu starten. */
