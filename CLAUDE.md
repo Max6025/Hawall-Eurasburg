@@ -70,6 +70,22 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Der Rückfallweg der Panel-Steuerung hat das Gerät erdrückt: 327 PowerShell-Prozesse (behoben
+  in 1.0.55).** Das war die Ursache von „seit dem Windows-Update hängt alles“ am 2026-12-05,
+  nicht Windows selbst. Kette: Nach dem Update kam PowerShell beim App-Start nicht in zehn
+  Sekunden hoch → `control/panel.js` schaltete dauerhaft auf Einzelaufrufe → `setTaskleiste(false)`
+  und `setPower(false)` schalten bei JEDEM Takt nach (alle 5 s), im Rückfall ist das je ein
+  neuer `powershell.exe` mit `Add-Type` → auf dem beschäftigten Gerät brauchte jeder länger als
+  5 s → nach zehn Minuten liefen 327 (17 GB angefordert bei 8 GB), rAF 9 Bilder/s, SSH ohne
+  Begrüßung. Ein Windows-Neustart half nicht (danach wieder langsamer Start, wieder Rückfall);
+  erst der Neustart der APP bei ruhigem Gerät. Erkennbar war es an der Statuszeile „Gerät
+  wachhalten: eingeschaltet, greift aber nicht“ (= kein Dauerprozess) und an `tasklist`.
+  Jetzt: je Art höchstens EIN Einzelaufruf (der jüngste andere Wunsch wartet), derselbe Befehl
+  höchstens einmal pro Minute, Zeitgrenze 30 s, Bereitschaft 30 s statt 10, und der Dauerweg
+  wird nach 2/4/8/15 Minuten wieder versucht. **Regel: Nichts, was im Takt läuft, darf einen
+  Prozess starten, ohne zu wissen, ob der vorige fertig ist.** `exec(..., { timeout })` beendet
+  unter Windows nur die `cmd.exe` davor, nicht das PowerShell dahinter.
+
 - **Der Schoner tauscht keine Karten mehr aus — er gleicht sie an (seit 1.0.54).** Gemeldet am
   2026-12-05: „Aktualisierungen im Screensaver lädt alle Cards neu … kein Neuladen, nix“.
   `schonerKartenBauen()` leerte bei JEDER Änderung eines Sensors die Fläche und hängte die
@@ -1742,7 +1758,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-734 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+740 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
