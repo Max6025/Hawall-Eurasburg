@@ -370,3 +370,107 @@ test('Nach einem gelungenen Wachhalten gilt es als gestellt', () => {
   p.setSystemWach(false);
   assert.strictEqual(p.systemWachGestellt, false, 'freigeben heisst: keine Anforderung mehr');
 });
+
+// --- Der Rueckfallweg darf sich nicht stapeln -----------------------------------------------
+//
+// 2026-12-05: Nach einem Windows-Update kam PowerShell beim Start nicht in zehn Sekunden hoch.
+// Die Steuerung fiel auf Einzelaufrufe zurueck und startete bei jedem Takt einen neuen Prozess,
+// ohne auf den vorigen zu warten -- nach zehn Minuten liefen 327, das Geraet stand.
+
+const { EventEmitter } = require('events');
+const {
+  READY_TIMEOUT_MS, EINZEL_WIEDERHOLUNG_MS, DAUERWEG_NEUVERSUCH_MS, DAUERWEG_NEUVERSUCH_MAX_MS
+} = require('../control/panel');
+
+function rueckfallPanel() {
+  const gestartet = [];
+  const p = new Panel(() => {});
+  p.supported = true;
+  p._ensureProcess = () => null;
+  p._einzelStarten = (befehl, was, eigenstaendig) => {
+    const proc = new EventEmitter();
+    proc.befehl = befehl; proc.was = was; proc.eigenstaendig = eigenstaendig;
+    proc.kill = () => { proc.beendet = true; };
+    gestartet.push(proc);
+    return proc;
+  };
+  return { p, gestartet };
+}
+
+test('Im Rueckfall laeuft je Art hoechstens EIN Prozess -- zwanzig Takte starten nicht zwanzig', () => {
+  const { p, gestartet } = rueckfallPanel();
+  for (let i = 0; i < 20; i++) {
+    p.setTaskleiste(false);   // jeder Takt schaltet nach
+    p.setPower(false);
+  }
+  assert.strictEqual(gestartet.length, 2, 'es wurde gestapelt');
+  assert.deepStrictEqual(gestartet.map(g => g.was).sort(), ['Panel', 'Taskleiste']);
+});
+
+test('Ist der Prozess fertig, wird derselbe Befehl erst nach einer Minute wiederholt', () => {
+  const { p, gestartet } = rueckfallPanel();
+  p.setTaskleiste(false);
+  gestartet[0].emit('exit', 0);
+  p.setTaskleiste(false);
+  p.setTaskleiste(false);
+  assert.strictEqual(gestartet.length, 1, 'ein ganzer Prozess alle fuenf Sekunden ist kein Nachschalten');
+  p.einzel.get('Taskleiste').gestartet = Date.now() - EINZEL_WIEDERHOLUNG_MS - 1;
+  p.setTaskleiste(false);
+  assert.strictEqual(gestartet.length, 2);
+});
+
+test('Ein ANDERER Wunsch geht nicht verloren: Er laeuft, sobald der vorige fertig ist', () => {
+  const { p, gestartet } = rueckfallPanel();
+  p.setPower(false);
+  p.setPower(true);            // waehrend "aus" noch laeuft
+  p.setPower(false);
+  p.setPower(true);            // nur der juengste Wunsch zaehlt
+  assert.strictEqual(gestartet.length, 1);
+  gestartet[0].emit('exit', 0);
+  assert.strictEqual(gestartet.length, 2, 'der wartende Wunsch wurde nicht nachgeholt');
+  assert.strictEqual(gestartet[1].befehl, oneShotCommand(true));
+  // 'error' und 'exit' fuer denselben Prozess starten nichts doppelt.
+  gestartet[1].emit('error', new Error('x'));
+  gestartet[1].emit('exit', 1);
+  assert.strictEqual(gestartet.length, 2);
+});
+
+test('Der Abschied beim Beenden laeuft immer -- auch wenn noch ein Einzelaufruf laeuft', () => {
+  const { p, gestartet } = rueckfallPanel();
+  p.setTaskleiste(false);
+  assert.strictEqual(p.taskleisteFreigeben(), true);
+  assert.strictEqual(gestartet.length, 2);
+  assert.strictEqual(gestartet[1].eigenstaendig, true);
+});
+
+test('dispose() nimmt laufende Einzelaufrufe mit', () => {
+  const { p, gestartet } = rueckfallPanel();
+  p.setTaskleiste(false);
+  p.dispose();
+  assert.strictEqual(gestartet[0].beendet, true);
+});
+
+test('Der Rueckfall gilt nicht fuer immer: Der Dauerweg wird wieder versucht', () => {
+  assert.ok(READY_TIMEOUT_MS >= 30000, 'zehn Sekunden reichten nach einem Windows-Update nicht');
+  const meldungen = [];
+  const p = new Panel((stufe, text) => meldungen.push(text));
+  p.supported = true;
+  let versuche = 0;
+  p._spawnPersistent = () => { versuche++; return { killed: false, exitCode: null, kill() {}, stdin: { writable: true, write() {} } }; };
+  p._aufRueckfall();
+  assert.strictEqual(p._ensureProcess(), null, 'gleich nach dem Aufgeben bleibt es beim Rueckfall');
+  assert.strictEqual(versuche, 0);
+  p.fallbackSeit = Date.now() - DAUERWEG_NEUVERSUCH_MS - 1;
+  assert.ok(p._ensureProcess(), 'nach der Wartezeit wird der Dauerprozess neu gestartet');
+  assert.strictEqual(versuche, 1);
+  assert.strictEqual(p.fallback, false);
+  // Scheitert er wieder, wird laenger gewartet -- aber nie laenger als die Obergrenze.
+  assert.strictEqual(p.fallbackWarten, DAUERWEG_NEUVERSUCH_MS * 2);
+  for (let i = 0; i < 10; i++) {
+    p.proc = null;
+    p._aufRueckfall();
+    p.fallbackSeit = 0;
+    p._ensureProcess();
+  }
+  assert.strictEqual(p.fallbackWarten, DAUERWEG_NEUVERSUCH_MAX_MS);
+});

@@ -36,7 +36,34 @@ const MONITOR_OFF = 2;
 const MONITOR_ON = -1;
 
 const READY_MARKER = 'PANEL-BEREIT';
-const READY_TIMEOUT_MS = 10000;
+// Dreissig Sekunden, nicht zehn. Direkt nach einem Windows-Update braucht PowerShell fuer den
+// Vorspann (Add-Type uebersetzt C#) laenger als zehn -- und dann fiel die Steuerung fuer den
+// Rest des Tages auf Einzelaufrufe zurueck. Warten kostet hier nichts: Befehle, die vor der
+// Bereitschaft kommen, liegen in der Standardeingabe und werden nachgeholt.
+const READY_TIMEOUT_MS = 30000;
+
+// --- Der Rueckfallweg darf das Geraet nicht erdruecken -------------------------------------
+//
+// Am 2026-12-05 hat er genau das getan. Windows hatte ein Update eingespielt, PowerShell kam
+// beim Start nicht in zehn Sekunden hoch, die Steuerung schaltete auf Einzelaufrufe -- und
+// startete von da an bei JEDEM Takt (alle fuenf Sekunden) einen neuen PowerShell-Prozess fuer
+// die Taskleiste und einen fuer den Bildschirm, ohne zu fragen, ob der vorige fertig ist. Auf
+// dem ohnehin beschaeftigten Geraet brauchte jeder laenger als fuenf Sekunden. Nach zehn
+// Minuten liefen 327 davon, der Speicher war voll, die Anzeige kam auf neun Bilder pro
+// Sekunde, und SSH antwortete nicht mehr. Ein Neustart half nichts: Danach war das Geraet
+// wieder langsam, und es begann von vorn.
+//
+// Deshalb drei Grenzen:
+//   - je Art (Bildschirm, Taskleiste) laeuft hoechstens EIN Einzelaufruf; ein weiterer Wunsch
+//     wartet, und zwar nur der juengste;
+//   - derselbe Befehl wird im Rueckfall hoechstens einmal pro Minute wiederholt -- ein ganzer
+//     Prozess ist kein Nachschalten, das man alle fuenf Sekunden macht;
+//   - ein Einzelaufruf, der nach einer halben Minute nicht fertig ist, wird beendet.
+// Und der Rueckfall gilt nicht mehr fuer immer: Der Dauerweg wird wieder versucht.
+const EINZEL_WIEDERHOLUNG_MS = 60 * 1000;
+const EINZEL_ZEITGRENZE_MS = 30 * 1000;
+const DAUERWEG_NEUVERSUCH_MS = 2 * 60 * 1000;       // erster neuer Versuch
+const DAUERWEG_NEUVERSUCH_MAX_MS = 15 * 60 * 1000;  // danach verdoppelt, bis hierher
 // Das Einschalten wird regelmaessig bekraeftigt. Einmal genuegt in der Theorie -- praktisch gibt
 // es unter Windows genug Stellen, die einen Bildschirm wieder verdunkeln (Sperrbildschirm-
 // Zeitgeber, Treiber, Energierichtlinien). Eine Minute ist selten genug, um nicht zu stoeren,
@@ -215,8 +242,18 @@ class Panel {
     // Wunsch meldet, behauptet auf der Einrichtungsseite etwas, das nicht stimmt.
     this.systemWachGestellt = false;
     this.wachFehlerGemeldet = false;
-    this.fallback = false;   // Dauerprozess aufgegeben, Einzelaufrufe verwenden
+    this.fallback = false;   // Dauerprozess gerade aufgegeben, Einzelaufrufe verwenden
+    this.fallbackSeit = 0;   // wann aufgegeben wurde -- danach wird der Dauerweg neu versucht
+    this.fallbackWarten = DAUERWEG_NEUVERSUCH_MS;
     this.readyTimer = null;
+    // Je Art des Einzelaufrufs: { proc, befehl, gestartet, wartend }. Siehe _einzelaufruf().
+    this.einzel = new Map();
+  }
+
+  /** Den Dauerweg aufgeben -- vorerst. _ensureProcess() versucht ihn spaeter wieder. */
+  _aufRueckfall() {
+    if (!this.fallback) this.fallbackSeit = Date.now();
+    this.fallback = true;
   }
 
   _spawnPersistent() {
@@ -232,6 +269,7 @@ class Panel {
         buffer += chunk.toString();
         if (!this.ready && buffer.includes(READY_MARKER)) {
           this.ready = true;
+          this.fallbackWarten = DAUERWEG_NEUVERSUCH_MS;   // hat geklappt: Wartezeit zuruecksetzen
           clearTimeout(this.readyTimer);
           this.log('info', 'Panel-Steuerung bereit');
         }
@@ -252,8 +290,9 @@ class Panel {
       // Einzelaufrufe als ein Panel, das still nie ausgeht.
       this.readyTimer = setTimeout(() => {
         if (this.ready) return;
-        this.log('warn', 'Panel-Steuerung meldet keine Bereitschaft -- Umschalten auf Einzelaufrufe');
-        this.fallback = true;
+        this.log('warn', 'Panel-Steuerung meldet keine Bereitschaft -- vorerst Einzelaufrufe, '
+          + `neuer Versuch in ${Math.round(this.fallbackWarten / 60000)} Min.`);
+        this._aufRueckfall();
         this._dropProcess();
       }, READY_TIMEOUT_MS);
       this.readyTimer.unref && this.readyTimer.unref();
@@ -261,7 +300,7 @@ class Panel {
       return proc;
     } catch (err) {
       this.log('warn', `Panel-Steuerung nicht verfügbar: ${err.message}`);
-      this.fallback = true;
+      this._aufRueckfall();
       return null;
     }
   }
@@ -275,7 +314,16 @@ class Panel {
   }
 
   _ensureProcess() {
-    if (!this.supported || this.fallback) return null;
+    if (!this.supported) return null;
+    if (this.fallback) {
+      // Der Rueckfall ist kein Dauerzustand. War das Geraet beim Start nur beschaeftigt, geht
+      // der Dauerweg ein paar Minuten spaeter wieder -- und er ist der einzige, der das
+      // Wachhalten stellen kann und pro Befehl nichts kostet.
+      if (Date.now() - this.fallbackSeit < this.fallbackWarten) return null;
+      this.fallback = false;
+      this.fallbackWarten = Math.min(this.fallbackWarten * 2, DAUERWEG_NEUVERSUCH_MAX_MS);
+      this.log('info', 'Panel-Steuerung: Dauerprozess wird erneut versucht');
+    }
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) return this.proc;
     this.proc = this._spawnPersistent();
     return this.proc;
@@ -288,6 +336,50 @@ class Panel {
   // die App sich gerade beendet. Gebraucht wird das nur beim Wartungs-Ausstieg: Stirbt der
   // Kindprozess mit uns, bleibt die Taskleiste versteckt und niemand kommt an Windows.
   _einzelaufruf(befehl, was, eigenstaendig = false) {
+    // Der Abschied beim Beenden der App laeuft immer und sofort: Er ist einmalig, und nach ihm
+    // kommt nichts mehr, das sich stapeln koennte.
+    if (eigenstaendig) return !!this._einzelStarten(befehl, was, true);
+
+    const stand = this.einzel.get(was) || {};
+    this.einzel.set(was, stand);
+    if (stand.proc) {
+      // Der vorige laeuft noch. Nicht daneben starten -- genau so sind es 327 geworden. Nur
+      // der JUENGSTE Wunsch wird gemerkt und danach ausgefuehrt, falls er etwas anderes will.
+      stand.wartend = befehl === stand.befehl ? null : befehl;
+      return true;
+    }
+    // Dasselbe noch einmal: hoechstens einmal pro Minute. Mit Dauerprozess ist Nachschalten
+    // bei jedem Takt billig (eine Zeile in die Standardeingabe), hier ist es ein ganzer Prozess.
+    if (befehl === stand.befehl && Date.now() - (stand.gestartet || 0) < EINZEL_WIEDERHOLUNG_MS) return true;
+
+    const proc = this._einzelStarten(befehl, was, false);
+    if (!proc) return false;
+    stand.proc = proc;
+    stand.befehl = befehl;
+    stand.gestartet = Date.now();
+    stand.wartend = null;
+    const grenze = setTimeout(() => {
+      this.log('warn', `${was}-Einzelaufruf nach ${EINZEL_ZEITGRENZE_MS / 1000} s nicht fertig -- wird beendet`);
+      try { proc.kill(); } catch (e) { /* schon weg */ }
+    }, EINZEL_ZEITGRENZE_MS);
+    if (grenze.unref) grenze.unref();
+    let erledigt = false;
+    const fertig = () => {
+      if (erledigt) return;   // 'error' und 'exit' koennen beide kommen
+      erledigt = true;
+      clearTimeout(grenze);
+      if (stand.proc === proc) stand.proc = null;
+      const naechster = stand.wartend;
+      stand.wartend = null;
+      if (naechster) this._einzelaufruf(naechster, was);
+    };
+    proc.on('exit', fertig);
+    proc.on('error', fertig);
+    return true;
+  }
+
+  /** Startet den Prozess. Getrennt, damit die Tests ihn ersetzen koennen, ohne PowerShell zu starten. */
+  _einzelStarten(befehl, was, eigenstaendig) {
     try {
       const proc = spawn(
         'powershell.exe',
@@ -296,10 +388,10 @@ class Panel {
       );
       proc.on('error', (err) => this.log('warn', `${was}-Einzelaufruf fehlgeschlagen: ${err.message}`));
       if (eigenstaendig) proc.unref();
-      return true;
+      return proc;
     } catch (err) {
       this.log('warn', `${was}-Einzelaufruf nicht möglich: ${err.message}`);
-      return false;
+      return null;
     }
   }
 
@@ -458,6 +550,11 @@ class Panel {
 
   dispose() {
     clearTimeout(this.readyTimer);
+    // Laufende Einzelaufrufe mitnehmen -- sonst ueberleben sie die App.
+    this.einzel.forEach((stand) => {
+      stand.wartend = null;
+      if (stand.proc) { try { stand.proc.kill(); } catch (e) { /* schon weg */ } }
+    });
     if (this.proc) {
       try { this.proc.stdin.end(); } catch (e) { /* Prozess ist bereits weg */ }
     }
@@ -467,5 +564,7 @@ class Panel {
 
 module.exports = {
   Panel, PRELUDE, READY_MARKER, oneShotCommand, ES_WACH, ES_FREI, WACH_REASSERT_MS,
-  taskleisteOneShotCommand, TASKLEISTE_REASSERT_MS, SW_HIDE, SW_SHOWNA
+  taskleisteOneShotCommand, TASKLEISTE_REASSERT_MS, SW_HIDE, SW_SHOWNA,
+  READY_TIMEOUT_MS, EINZEL_WIEDERHOLUNG_MS, EINZEL_ZEITGRENZE_MS, DAUERWEG_NEUVERSUCH_MS,
+  DAUERWEG_NEUVERSUCH_MAX_MS
 };
