@@ -70,6 +70,36 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Der Schoner tauscht keine Karten mehr aus — er gleicht sie an (seit 1.0.54).** Gemeldet am
+  2026-12-05: „Aktualisierungen im Screensaver lädt alle Cards neu … kein Neuladen, nix“.
+  `schonerKartenBauen()` leerte bei JEDER Änderung eines Sensors die Fläche und hängte die
+  Karten in einer Schleife wieder an, die zwischen zwei Karten auf Verlauf und Vorhersage
+  wartete — man sah sie der Reihe nach wiederkommen. Jetzt: je Karte ein eigener Stand
+  (`schonerKartenStaende`), gebaut wird nur die geänderte Karte und nur als Vorlage, die nie
+  eingehängt wird; `AngleichenModul.listeAngleichen()` (`renderer/shared/angleichen.js`) gleicht
+  die stehende Karte Knoten für Knoten an. Im Browser gemessen: Temperatur geändert → elf
+  dieselben Knoten, zwei Eingriffe (ein Textknoten, ein `style`). Was man wissen muss:
+  - *Alles Warten steht VOR dem Einsetzen*, das Einsetzen selbst ist ein Zug ohne `await`
+    (`test/angleichen.test.js` prüft das). Wer zwischen zwei Karten wieder wartet, hat den
+    Fehler zurück.
+  - *Angleichen lässt die Ereignisbehandler der stehenden Karte stehen.* Auf dem Schoner ist
+    das richtig, weil die Karten dort ohne `callbacks` gebaut werden. **Das Dashboard baut
+    weiter komplett neu** (`render()`, `grid.innerHTML = ''`) — dort hängen Rückrufe an den
+    Karten, und Angleichen ließe sie auf dem alten Zustand. Wer das Dashboard umstellen will,
+    muss die Rückrufe neu anschließen oder delegieren.
+  - *Karten, die an fremden Entitäten hängen* (Energiefluss, Schnellkacheln), nehmen deren
+    Zustände in ihren Stand auf — sonst blieben sie stehen, weil sich „ihre“ Entität nie ändert.
+
+- **Ruckelt alles, zuerst `GET /api/status/leistung` (seit 1.0.54).** Am 2026-12-05 hat Windows
+  ungefragt ein Update eingespielt; danach lief nichts mehr flüssig (rAF 9–11 Bilder/s auf dem
+  Schoner), SSH nahm die Verbindung an und schickte minutenlang keine Begrüßung, `bildfluss`
+  und alles, was einen Prozess startet, lief in die Zeitgrenze. Nur der Webserver der App
+  antwortete. Die Auskunft misst deshalb IN der App und startet nichts (`control/leistung.js`):
+  Prozessor gesamt, Anteil der Anzeige, je Prozessart, und ob Chromium noch mit der Grafikkarte
+  zeichnet (`gpu_compositing`). Dieselben Zahlen stehen als Zeile „Auslastung“ auf der
+  Statusseite. Hoher Prozessor bei kleinem Anteil der Anzeige = Windows ist beschäftigt
+  (Update-Nacharbeit, Virenscan); „Grafik in Software“ = Treiber getauscht.
+
 - **Die Einrichtung läuft am Handy — und der Editor hat dort einen eigenen Modus (seit 1.0.53).**
   Gewünscht am 2026-11-28: „für den Desktop so wie immer, aber halt auch fürs Handy … solche
   Sachen nicht wegfallen lassen“. Alles Handy-Spezifische steht hinter einer Abfrage
@@ -1712,7 +1742,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-721 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+734 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
