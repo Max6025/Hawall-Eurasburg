@@ -24,5 +24,8 @@ foreach ($p in '\Microsoft\Windows\UpdateOrchestrator\', '\Microsoft\Windows\Win
     try { $_ | Enable-ScheduledTask -ErrorAction Stop | Out-Null } catch { }
   }
 }
+Get-ScheduledTask -TaskPath '\Microsoft\Windows\Application Experience\' -ErrorAction SilentlyContinue |
+  Where-Object { $_.TaskName -like 'Microsoft Compatibility Appraiser*' -or $_.TaskName -eq 'PcaPatchDbTask' } |
+  ForEach-Object { try { $_ | Enable-ScheduledTask -ErrorAction Stop | Out-Null } catch { } }
 Start-Service UsoSvc -ErrorAction SilentlyContinue
 Write-Output 'Windows-Update ist wieder freigegeben. Einstellungen > Windows Update > Nach Updates suchen.'

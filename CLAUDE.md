@@ -81,6 +81,16 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   `sc start` — das hat beim Einrichten zwei Dienste wieder angeworfen). Folge: keine
   Sicherheitskorrekturen und keine Defender-Signaturen mehr. Zurück: `windows-updates-an.ps1`.
 
+- **Nach einem Windows-Update startet PowerShell quälend langsam, bis die .NET-Vorübersetzung
+  nachgeholt ist.** Gemessen am 2026-12-05: 11,8 s vom Prozessstart bis zur ersten Skriptzeile
+  (sonst unter einer), ein einzelner Aufruf kostet rund 15 s Rechenzeit. Windows holt die
+  Vorübersetzung (ngen) nur im Leerlauf nach — und ein Panel mit bewegtem Schoner ist nie im
+  Leerlauf. Von Hand: `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\ngen.exe
+  executeQueuedItems` (und dasselbe unter `Framework\`). Messen mit `wer.ps1` (Quelle: `werkzeuge/wer-rechnet.ps1`) im Benutzerordner
+  des Panels: 15 s Rechenzeit je Prozess und die eigene Startdauer. Dazu lief
+  `CompatTelRunner.exe` (Kompatibilitätsprüfer für Funktionsupdates) mit 40 % eines Kerns —
+  seine Aufgaben sind mit `windows-updates-aus.ps1` abgeschaltet.
+
 - **Die Helligkeit wurde alle 10 Sekunden über ein eigenes PowerShell gestellt (behoben in
   1.0.56) — das war der Dauerverbraucher hinter „seit dem Update hängt alles“.**
   `setInterval(loadConfig, 10000)` in `dashboard.html` ruft jedes Mal `helligkeitAnpassen()`,

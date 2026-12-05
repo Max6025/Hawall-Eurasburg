@@ -70,6 +70,18 @@ foreach ($p in $aufgabenPfade) {
   }
 }
 
+# 3b. Der Kompatibilitaetspruefer (CompatTelRunner.exe). Er bewertet das Geraet fuer das
+#     naechste Funktionsupdate und rechnete nach dem Update vom 2026-12-05 dauernd mit --
+#     40 % eines Kerns auf einem Geraet, das zwei hat. Ohne Updates gibt es nichts zu bewerten.
+Get-ScheduledTask -TaskPath '\Microsoft\Windows\Application Experience\' -ErrorAction SilentlyContinue |
+  Where-Object { $_.TaskName -like 'Microsoft Compatibility Appraiser*' -or $_.TaskName -eq 'PcaPatchDbTask' } |
+  ForEach-Object {
+    $name = $_.TaskName
+    try { $_ | Disable-ScheduledTask -ErrorAction Stop | Out-Null }
+    catch { Write-Output "Aufgabe $name liess sich nicht abschalten" }
+  }
+Stop-Process -Name CompatTelRunner -Force -ErrorAction SilentlyContinue
+
 # 4. Bericht: was jetzt gilt.
 Write-Output '--- Stand ---'
 foreach ($d in $dienste) {
