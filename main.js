@@ -886,13 +886,10 @@ ipcMain.handle('system-lautstaerke-anheben', async (event, prozent) => {
   }
 });
 
+// Die Helligkeit geht ueber die Panel-Steuerung, nicht mehr ueber einen eigenen Prozess je
+// Aufruf: Die Anzeige ruft das alle zehn Sekunden, und bis 1.0.55 war jeder Aufruf ein
+// PowerShell-Start -- siehe control/panel.js bei HELLIGKEIT_REASSERT_MS.
 ipcMain.handle('set-brightness', (event, percent) => {
-  if (process.platform !== 'win32') return Promise.resolve({ ok: false });
-  const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-  const cmd = `powershell -NoProfile -Command "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,${value})"`;
-  return new Promise((resolve) => {
-    exec(cmd, { timeout: 5000 }, (err) => {
-      resolve({ ok: !err });
-    });
-  });
+  if (process.platform !== 'win32' || !controller || !controller.panel) return Promise.resolve({ ok: false });
+  return Promise.resolve({ ok: !!controller.panel.setHelligkeit(percent) });
 });

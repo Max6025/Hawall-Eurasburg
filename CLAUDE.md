@@ -81,6 +81,19 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   `sc start` — das hat beim Einrichten zwei Dienste wieder angeworfen). Folge: keine
   Sicherheitskorrekturen und keine Defender-Signaturen mehr. Zurück: `windows-updates-an.ps1`.
 
+- **Die Helligkeit wurde alle 10 Sekunden über ein eigenes PowerShell gestellt (behoben in
+  1.0.56) — das war der Dauerverbraucher hinter „seit dem Update hängt alles“.**
+  `setInterval(loadConfig, 10000)` in `dashboard.html` ruft jedes Mal `helligkeitAnpassen()`,
+  und `set-brightness` in `main.js` startete dafür je Aufruf `powershell … WmiSetBrightness`:
+  360 Starts pro Stunde, seit es die Funktion gibt. Solange ein Start eine Sekunde kostet,
+  merkt man es nicht; nach dem Windows-Update kostete jeder rund 15 s Rechenzeit (gemessen an
+  einer einfachen Abfrage) — die Anzeige allein hielt das Gerät bei 100 %, auch nach 1.0.55
+  und einem Neustart. Aufgefallen ist es so: `tasklist /v` zeigte seit dem Start kaum Leerlauf,
+  aber die laufenden Prozesse erklärten nur die Hälfte der Rechenzeit — der Rest war schon
+  wieder beendet. Jetzt stellt `Panel.setHelligkeit()` nur bei einer Änderung (und alle zehn
+  Minuten) und schreibt eine Zeile in den Dauerprozess. **Regel wie unten: Was im Takt läuft,
+  startet keinen Prozess.**
+
 - **Der Rückfallweg der Panel-Steuerung hat das Gerät erdrückt: 327 PowerShell-Prozesse (behoben
   in 1.0.55).** Das war die Ursache von „seit dem Windows-Update hängt alles“ am 2026-12-05,
   nicht Windows selbst. Kette: Nach dem Update kam PowerShell beim App-Start nicht in zehn
@@ -1769,7 +1782,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-740 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+744 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 

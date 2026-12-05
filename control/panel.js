@@ -64,6 +64,24 @@ const EINZEL_WIEDERHOLUNG_MS = 60 * 1000;
 const EINZEL_ZEITGRENZE_MS = 30 * 1000;
 const DAUERWEG_NEUVERSUCH_MS = 2 * 60 * 1000;       // erster neuer Versuch
 const DAUERWEG_NEUVERSUCH_MAX_MS = 15 * 60 * 1000;  // danach verdoppelt, bis hierher
+
+// --- Helligkeit ----------------------------------------------------------------------------
+//
+// Bis 1.0.55 hat main.js fuer JEDEN Aufruf ein eigenes PowerShell gestartet -- und die Anzeige
+// ruft alle zehn Sekunden (mit jedem Nachladen der Einstellungen), auch wenn sich nichts
+// geaendert hat. Das waren 360 PowerShell-Starts pro Stunde, dauerhaft. Solange ein Start eine
+// Sekunde kostet, faellt das nicht auf; nach dem Windows-Update vom 2026-12-05 kostete jeder
+// rund fuenfzehn Sekunden Rechenzeit, und das Geraet war damit allein schon ausgelastet.
+//
+// Jetzt: nur bei einer Aenderung (und alle zehn Minuten zur Bekraeftigung), und ueber den
+// Dauerprozess, der ohnehin laeuft -- eine Zeile in seine Standardeingabe statt eines Starts.
+const HELLIGKEIT_REASSERT_MS = 10 * 60 * 1000;
+function helligkeitCommand(prozent) {
+  // try/catch, weil ein Geraet ohne regelbare Hintergrundbeleuchtung hier `$null` liefert und
+  // der Methodenaufruf darauf sonst als Fehler durch die Sitzung laeuft.
+  return 'try { (Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods)'
+    + `.WmiSetBrightness(1,${prozent}) | Out-Null } catch { }`;
+}
 // Das Einschalten wird regelmaessig bekraeftigt. Einmal genuegt in der Theorie -- praktisch gibt
 // es unter Windows genug Stellen, die einen Bildschirm wieder verdunkeln (Sperrbildschirm-
 // Zeitgeber, Treiber, Energierichtlinien). Eine Minute ist selten genug, um nicht zu stoeren,
@@ -237,6 +255,8 @@ class Panel {
     this.wachZuletzt = 0;
     this.taskleiste = null;  // zuletzt gewuenschter Zustand der Taskleiste, null = nie gesetzt
     this.taskleisteZuletzt = 0;
+    this.helligkeit = null;  // zuletzt gestellte Helligkeit in Prozent, null = nie gestellt
+    this.helligkeitZuletzt = 0;
     // GEWUENSCHT (systemWach) und TATSAECHLICH GESTELLT sind zweierlei. Der Unterschied ist der
     // ganze Punkt: Ohne Dauerprozess laesst sich die Anforderung nicht stellen, und wer nur den
     // Wunsch meldet, behauptet auf der Einrichtungsseite etwas, das nicht stimmt.
@@ -535,6 +555,36 @@ class Panel {
   }
 
   /**
+   * Die Helligkeit der Hintergrundbeleuchtung stellen, 0 bis 100.
+   *
+   * Gesendet wird nur bei einer Aenderung und danach alle zehn Minuten. Die Anzeige ruft das
+   * alle zehn Sekunden auf -- wer hier jedes Mal etwas startet, hat den Fehler von 1.0.55
+   * zurueck (siehe oben bei HELLIGKEIT_REASSERT_MS).
+   */
+  setHelligkeit(prozent) {
+    if (!this.supported) return false;
+    const wert = Math.max(0, Math.min(100, Math.round(Number(prozent) || 0)));
+    const changed = this.helligkeit !== wert;
+    const faellig = Date.now() - this.helligkeitZuletzt >= HELLIGKEIT_REASSERT_MS;
+    if (!changed && !faellig) return true;
+    this.helligkeit = wert;
+    this.helligkeitZuletzt = Date.now();
+    const befehl = helligkeitCommand(wert);
+    const proc = this._ensureProcess();
+    // Ohne Dauerprozess ein Einzelaufruf -- der ist begrenzt (einer zur Zeit, siehe
+    // _einzelaufruf), und er kommt nur bei einer Aenderung zustande.
+    if (!proc || !proc.stdin.writable) return this._einzelaufruf(befehl, 'Helligkeit');
+    try {
+      proc.stdin.write(befehl + '\n');
+      return true;
+    } catch (err) {
+      this.log('warn', `Helligkeits-Befehl fehlgeschlagen: ${err.message}`);
+      this._dropProcess();
+      return this._einzelaufruf(befehl, 'Helligkeit');
+    }
+  }
+
+  /**
    * Die Taskleiste zurueckgeben, bevor die App verschwindet.
    *
    * Ausdruecklich NICHT Teil von dispose(): Beim Update beendet sich die App ebenfalls, und
@@ -565,6 +615,7 @@ class Panel {
 module.exports = {
   Panel, PRELUDE, READY_MARKER, oneShotCommand, ES_WACH, ES_FREI, WACH_REASSERT_MS,
   taskleisteOneShotCommand, TASKLEISTE_REASSERT_MS, SW_HIDE, SW_SHOWNA,
+  helligkeitCommand, HELLIGKEIT_REASSERT_MS,
   READY_TIMEOUT_MS, EINZEL_WIEDERHOLUNG_MS, EINZEL_ZEITGRENZE_MS, DAUERWEG_NEUVERSUCH_MS,
   DAUERWEG_NEUVERSUCH_MAX_MS
 };

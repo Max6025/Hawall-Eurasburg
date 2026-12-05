@@ -474,3 +474,53 @@ test('Der Rueckfall gilt nicht fuer immer: Der Dauerweg wird wieder versucht', (
   }
   assert.strictEqual(p.fallbackWarten, DAUERWEG_NEUVERSUCH_MAX_MS);
 });
+
+// --- Helligkeit: nur bei Aenderung, nie ein Prozess je Aufruf -------------------------------
+//
+// Bis 1.0.55 startete jeder Aufruf ein eigenes PowerShell, und die Anzeige ruft alle zehn
+// Sekunden. Nach dem Windows-Update vom 2026-12-05 hat allein das das Geraet ausgelastet.
+
+const { helligkeitCommand, HELLIGKEIT_REASSERT_MS } = require('../control/panel');
+
+test('Dieselbe Helligkeit wird nicht noch einmal gestellt -- erst nach zehn Minuten wieder', () => {
+  const gesendet = [];
+  const p = new Panel(() => {});
+  p.supported = true;
+  p._ensureProcess = () => ({ stdin: { writable: true, write: (c) => gesendet.push(c.trim()) } });
+  for (let i = 0; i < 30; i++) p.setHelligkeit(40);   // fuenf Minuten im Zehn-Sekunden-Takt
+  assert.deepStrictEqual(gesendet, [helligkeitCommand(40)]);
+  p.setHelligkeit(100);
+  p.setHelligkeit(100);
+  assert.deepStrictEqual(gesendet, [helligkeitCommand(40), helligkeitCommand(100)]);
+  p.helligkeitZuletzt = Date.now() - HELLIGKEIT_REASSERT_MS - 1;
+  p.setHelligkeit(100);
+  assert.strictEqual(gesendet.length, 3, 'nach zehn Minuten wird bekraeftigt');
+  // Werte ausserhalb 0..100 und Unsinn werden eingefangen, nicht in den Befehl geschrieben.
+  p.setHelligkeit('abc; Remove-Item x');
+  assert.strictEqual(gesendet[3], helligkeitCommand(0));
+  p.setHelligkeit(250);
+  assert.strictEqual(gesendet[4], helligkeitCommand(100));
+});
+
+test('Der Helligkeitsbefehl ist eine Zeile und faengt ein Geraet ohne Regelung ab', () => {
+  const b = helligkeitCommand(55);
+  assert.ok(!b.includes('\n'), 'ueber die Standardeingabe zaehlt jede Zeile als eigene Anweisung');
+  assert.match(b, /^try \{ .*WmiSetBrightness\(1,55\).* \} catch \{ \}$/);
+});
+
+test('Ohne Dauerprozess geht die Helligkeit ueber den begrenzten Einzelaufruf', () => {
+  const { p, gestartet } = rueckfallPanel();
+  for (let i = 0; i < 30; i++) p.setHelligkeit(40);
+  assert.strictEqual(gestartet.length, 1);
+  assert.strictEqual(gestartet[0].was, 'Helligkeit');
+});
+
+test('main.js startet fuer die Helligkeit kein PowerShell mehr', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.doesNotMatch(main, /WmiSetBrightness/);
+  assert.match(main, /controller\.panel\.setHelligkeit\(percent\)/);
+  // Und nirgends sonst in main.js ein PowerShell-Aufruf ueber exec.
+  assert.doesNotMatch(main, /exec\([^)]*powershell/i);
+});
