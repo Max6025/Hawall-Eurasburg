@@ -67,10 +67,13 @@ test('Statusseite: Windows beschaeftigt, Anzeige zu teuer, Grafik in Software --
 
 test('Die Messung startet keinen Prozess', () => {
   // Genau das war am 5.12. das Problem: Alles, was einen Prozess startet, antwortete nicht.
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  // Zeilenenden angleichen: Der Baulauf unter Windows checkt mit CRLF aus, und die Suche nach
+  // dem Funktionsende ('\n}\n') liefe sonst ins Leere -- dann stuende die ganze Datei im Ausschnitt.
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
   const i = main.indexOf('async function leistungMessen()');
   assert.ok(i > 0);
   const f = main.slice(i, main.indexOf('\n}\n', i));
+  assert.ok(f.length < 3000, 'das Funktionsende wurde nicht gefunden');
   assert.doesNotMatch(f, /exec\(|spawn\(|befehlAusfuehren/);
   assert.match(f, /app\.getAppMetrics\(\)/);
   assert.match(f, /os\.cpus\(\)/);
