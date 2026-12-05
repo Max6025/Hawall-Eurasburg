@@ -94,7 +94,8 @@ function haWebsocketCommand(haUrl, token, message, timeoutMs = 8000) {
 // haengt in einem Heimnetz, und die richtige Grenze ist das Netz, nicht dieser Express-Prozess.
 
 function startServer({ port, store, onConfigSaved, getLocalIps, updater, controller, getPanelSize,
-  sperrenBericht, gestartetAm, melder, sshLesen, geraetNeustarten, bildflussMessen }) {
+  sperrenBericht, gestartetAm, melder, sshLesen, geraetNeustarten, bildflussMessen,
+  leistungMessen }) {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -849,10 +850,14 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     // Ueberwachung jede Minute an, und drei Prozessaufrufe im Minutentakt fuer eine Auskunft,
     // die den Rueckgabecode ohnehin nicht aendert (SSH ist immer nur ein Hinweis), sind Aufwand
     // ohne Ertrag.
-    let ssh;
-    if (sshLesen) {
-      try { ssh = await sshLesen(); } catch (e) { ssh = null; }
-    }
+    // Beides gleichzeitig: Die Auslastung misst eine Sekunde lang, der SSH-Zustand wartet auf
+    // drei Prozessaufrufe. Nacheinander liesse die Seite doppelt so lange auf sich warten --
+    // und gerade ein ueberlastetes Geraet, fuer das die Auslastung gedacht ist, antwortet auf
+    // Prozessaufrufe erst nach Sekunden.
+    const [ssh, auslastung] = await Promise.all([
+      sshLesen ? Promise.resolve().then(sshLesen).catch(() => null) : undefined,
+      leistungMessen ? Promise.resolve().then(leistungMessen).catch(() => null) : undefined
+    ]);
     res.json({
       ok: true,
       ...systemstatus.pruefungen({
@@ -864,6 +869,7 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
         hauptKarten: (store.get('layout') || []).length,
         sperren: process.platform === 'win32' && sperrenBericht ? sperrenBericht() : undefined,
         ssh,
+        auslastung,
         version: updater ? updater.currentVersion : undefined,
         laeuftSeit: gestartetAm,
         warnungen: letzteWarnungen()
@@ -872,6 +878,18 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
       port,
       panelGroesse: getPanelSize ? getPanelSize() : null
     });
+  });
+
+  // Die Auslastung allein, ohne die uebrigen Pruefungen: Die Statusseite fragt dabei den
+  // SSH-Dienst ab und braucht auf einem ueberlasteten Geraet zwanzig Sekunden. Diese Auskunft
+  // startet keinen Prozess und kommt nach einer.
+  app.get('/api/status/leistung', async (req, res) => {
+    if (!leistungMessen) return res.status(400).json({ ok: false, error: 'Auf diesem System nicht moeglich' });
+    try {
+      res.json({ ok: true, ...(await leistungMessen()) });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: String(e.message || e) });
+    }
   });
 
   /**

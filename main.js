@@ -15,6 +15,7 @@ const kiosksperren = require('./control/kiosksperren');
 const { Vordergrund } = require('./control/vordergrund');
 const wintasten = require('./control/wintasten');
 const sshdienst = require('./control/sshdienst');
+const leistung = require('./control/leistung');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -703,6 +704,8 @@ app.whenReady().then(() => {
     // Fuer die Frage "laeuft es fluessig": zaehlt ein paar Sekunden lang, was Chromium wirklich
     // zeichnet. Siehe bildflussMessen().
     bildflussMessen,
+    // Auslastung fuer die Statusseite -- gemessen in der App, ohne Prozessstart.
+    leistungMessen,
     // Der Zustand des SSH-Dienstes fuer die Statusseite. Lesen genuegt und braucht keine
     // erhoehten Rechte -- starten koennte die App ihn nicht, siehe control/sshdienst.js.
     sshLesen: process.platform !== 'win32' ? null : () => sshdienst.lesen(befehlAusfuehren),
@@ -813,6 +816,32 @@ ipcMain.handle('desktop-hintergrund-setzen', (event, art) => hintergrundSetzen(a
 // Ereignisse wie oft vorkamen. Die Auswertung -- welches davon "ein Bild auf dem Schirm" heisst
 // -- geschieht beim Lesen, nicht hier: Die Namen aendern sich von Version zu Version.
 //
+/**
+ * Auslastung des Geraets, gemessen ohne einen Prozess zu starten -- siehe control/leistung.js.
+ *
+ * Eine Sekunde Abstand zwischen den beiden Abzuegen: kuerzer schwankt zu stark, laenger laesst
+ * die Statusseite warten. getAppMetrics() liefert den Anteil seit dem LETZTEN Aufruf, deshalb
+ * der erste Aufruf nur zum Ansetzen.
+ */
+async function leistungMessen() {
+  const vorher = os.cpus();
+  app.getAppMetrics();
+  await new Promise((r) => setTimeout(r, 1000));
+  const metriken = app.getAppMetrics();
+  let merkmale = null;
+  try { merkmale = app.getGPUFeatureStatus(); } catch (e) { /* aeltere Fassung: dann unbekannt */ }
+  return {
+    cpuGesamt: leistung.cpuAnteil(vorher, os.cpus()),
+    cpuAnzeige: leistung.appAnteil(metriken),
+    nachArt: leistung.appNachArt(metriken),
+    grafikSoftware: leistung.grafikInSoftware(merkmale),
+    grafik: merkmale,
+    speicherFreiMB: Math.round(os.freemem() / 1048576),
+    speicherGesamtMB: Math.round(os.totalmem() / 1048576),
+    kerne: vorher.length
+  };
+}
+
 // Nur auf Zuruf (GET /api/debug/bildfluss). Aufzeichnen kostet selbst etwas.
 let bildflussLaeuft = false;
 async function bildflussMessen(sekunden) {

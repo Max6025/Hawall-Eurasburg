@@ -143,6 +143,35 @@ function pruefungen(d = {}) {
       laedt ? '' : 'Das Gerät hängt nicht am Netzteil.');
   }
 
+  // --- Auslastung ----------------------------------------------------------------------------
+  //
+  // Zwei Zahlen und ihr Verhaeltnis: was der Prozessor insgesamt tut, und was davon die Anzeige
+  // ist. Ruckelt es und die Anzeige hat daran kaum Anteil, ist Windows beschaeftigt (Update,
+  // Virenscan) -- dann hilft Warten oder ein Neustart, nicht ein anderes Design.
+  const last = d.auslastung;
+  if (last && typeof last.cpuGesamt === 'number') {
+    const anzeige = typeof last.cpuAnzeige === 'number' ? last.cpuAnzeige : null;
+    const rest = anzeige === null ? null : Math.max(0, last.cpuGesamt - anzeige);
+    const wert = `Prozessor ${last.cpuGesamt} %` + (anzeige === null ? '' : `, davon Anzeige ${anzeige} %`);
+    if (last.grafikSoftware === true) {
+      p('auslastung', 'Auslastung', 'fehler', wert + ' — Grafik in Software',
+        'Die Anzeige zeichnet ohne Grafikkarte; jedes Bild rechnet der Prozessor. So läuft nichts '
+        + 'flüssig. Meist hat ein Windows-Update den Grafiktreiber getauscht — Gerät neu starten, '
+        + 'sonst den Treiber prüfen.');
+    } else if (last.cpuGesamt >= 85 && rest !== null && rest >= 40) {
+      p('auslastung', 'Auslastung', 'hinweis', wert,
+        `Windows selbst ist beschäftigt: ${rest} % des Prozessors gehen an anderes als die Anzeige `
+        + '(Update-Nacharbeit, Virenscan, Indizierung). Solange das läuft, ruckelt die Wand. '
+        + 'Das endet von selbst; hält es über eine Stunde an, Gerät neu starten.');
+    } else if (last.cpuGesamt >= 85) {
+      p('auslastung', 'Auslastung', 'hinweis', wert,
+        'Der Prozessor ist ausgelastet, und zwar durch die Anzeige selbst. Ein ruhigeres Design '
+        + 'oder „Hintergrund langsam bewegen“ abschalten entlastet das Gerät.');
+    } else {
+      p('auslastung', 'Auslastung', 'ok', wert, '');
+    }
+  }
+
   // --- Windows-Sperren -----------------------------------------------------------------------
   //
   // "Nicht möglich" ist KEIN offener Posten. Vorher stand hier dauerhaft "Stand 0 von 2 --
