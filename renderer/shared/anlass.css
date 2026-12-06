@@ -442,3 +442,62 @@ body.ohne-bewegung .anlass-bewegt { animation: none !important; }
   .anlass-schnee, .anlass-auftritt { display: none; }
   .anlass-bewegt { animation: none !important; }
 }
+
+/* --- Die Statusseite im Weihnachtsdesign ---------------------------------------------------
+   Gemeldet am 2026-12-06: "Die Statusseite mit dem aktuellen Design kann man fast nicht
+   erkennen." Die Seite hatte vom Fest nur den Hintergrund geerbt -- ihre Flaechen waren
+   weiter Glas (--panel2, sieben Prozent Deckkraft) mit heller Schrift, und bei Tag steht
+   dahinter ein hellblauer Himmel: weiss auf hellblau, dazu Schnee davor.
+
+   Hier gilt dieselbe Regel wie bei den Karten: Das Festdesign bringt DECKENDE Flaechen mit.
+   Die Kacheln sind helle Geschenkanhaenger mit dunkler Schrift -- das liest sich vor dem
+   Taghimmel und vor der Nacht gleich gut, und die Zustandsfarbe bleibt das Einzige, was
+   daran bunt ist. Kaputtes ist ganz gefaerbt: Es soll aus der hellen Flaeche herausfallen. */
+body.anlass-weihnachten .st {
+  --st-up: #1f9d5f; --st-down: #d42a40; --st-pending: #e08a0a; --st-wartung: #2f72e6;
+  --st-tinte: #1d2433; --st-tinte-leise: #55607a; --st-papier: #fffaf1;
+}
+body.anlass-weihnachten .st-kopf {
+  border: 0.35vh solid #fff; border-left-width: 0.35vh; color: #fff;
+  box-shadow: 0 0.8vh 2vh rgba(8, 12, 40, 0.35);
+}
+body.anlass-weihnachten .st-kopf-ok { background: linear-gradient(160deg, #26ad69 0%, #0f6338 100%); border-left-color: #fff; }
+body.anlass-weihnachten .st-kopf-alarm { background: linear-gradient(160deg, #e8354b 0%, #a3142a 100%); border-left-color: #fff; }
+body.anlass-weihnachten .st-zeichen,
+body.anlass-weihnachten .st-kopf-alarm .st-zeichen { color: #fff; }
+body.anlass-weihnachten .st-titel {
+  font-family: 'Panel Weihnachten', 'Panel Handschrift', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 400; letter-spacing: 0; text-shadow: 0 0.3vh 0.6vh rgba(0, 0, 0, 0.3);
+}
+body.anlass-weihnachten .st-unter { color: rgba(255, 255, 255, 0.94); font-weight: 600; }
+
+body.anlass-weihnachten .st-stoerungen {
+  background: var(--st-papier); border: 0.35vh solid #fff; color: var(--st-tinte);
+  box-shadow: 0 0.8vh 2vh rgba(8, 12, 40, 0.3);
+}
+body.anlass-weihnachten .st-gruppe-titel { color: var(--st-tinte-leise); font-weight: 700; }
+body.anlass-weihnachten .st-pille { background: var(--st-down); border-color: var(--st-down); color: #fff; }
+
+body.anlass-weihnachten .st-kachel {
+  background: var(--st-papier); color: var(--st-tinte);
+  border: 1px solid rgba(255, 255, 255, 0.9); border-left: 0.9vh solid var(--st-up);
+  box-shadow: 0 0.3vh 0.9vh rgba(8, 12, 40, 0.28);
+}
+body.anlass-weihnachten .st-kachel:active { background: #f1e8d6; }
+body.anlass-weihnachten .st-name { font-weight: 600; }
+body.anlass-weihnachten .st-werte { color: var(--st-tinte-leise); font-weight: 600; }
+body.anlass-weihnachten .st-kachel.st-pending { border-left-color: var(--st-pending); background: #ffe9bd; }
+body.anlass-weihnachten .st-kachel.st-wartung { border-left-color: var(--st-wartung); background: #dbe7ff; }
+/* Ausgefallen: die ganze Kachel rot, Schrift weiss. Der Punkt wird weiss, sonst verschwaende
+   er in seiner eigenen Farbe -- und er ist das, was blinkt. */
+body.anlass-weihnachten .st-kachel.st-down {
+  background: linear-gradient(160deg, #e8354b 0%, #b0182e 100%); color: #fff; border-left-color: #fff;
+}
+body.anlass-weihnachten .st-kachel.st-down .st-werte { color: rgba(255, 255, 255, 0.9); }
+body.anlass-weihnachten .st-kachel.st-down .st-punkt { background: #fff; }
+
+body.anlass-weihnachten .st-leer {
+  background: var(--st-papier); color: var(--st-tinte); border-radius: 22px; border: 0.35vh solid #fff;
+}
+body.anlass-weihnachten .st-leer-text { color: var(--st-tinte-leise); }
+

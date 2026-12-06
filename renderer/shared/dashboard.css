@@ -1228,8 +1228,12 @@ body.light-theme .st, body.light-theme .std {
 .st-kachel {
   container-type: size;
   min-width: 0; min-height: 0; overflow: hidden;
-  display: flex; align-items: center; gap: 1.4cqmin;
-  padding: 0 4cqmin; border-radius: 14px;
+  /* Abstaende in vh, NICHT in cqmin: Auf dem Element, das selbst der Behaelter ist, zaehlen
+     cq-Einheiten gegen den NAECHSTEN Behaelter darueber -- und den gibt es nicht, also gegen
+     das Fenster. `padding: 0 4cqmin` waren damit 34 px links und rechts, in einer Kachel von
+     240 px; fuer den Namen blieben 70. */
+  display: flex; align-items: center; gap: 0.9vh;
+  padding: 0 1.1vh; border-radius: 14px;
   background: var(--panel2); border: 1px solid var(--card-border);
   border-left: 3px solid var(--st-up);
 }
@@ -1247,7 +1251,7 @@ body.light-theme .st, body.light-theme .std {
    zurueckfinden. */
 .st-kachel.st-down { background: color-mix(in srgb, var(--st-down) 22%, var(--panel2)); }
 
-.st-punkt { flex: 0 0 auto; width: 9cqmin; height: 9cqmin; max-width: 1.4vh; max-height: 1.4vh;
+.st-punkt { flex: 0 0 auto; width: 26cqmin; height: 26cqmin; max-width: 1.6vh; max-height: 1.6vh;
   border-radius: 50%; background: var(--st-up); }
 .st-down .st-punkt { background: var(--st-down); }
 .st-pending .st-punkt { background: var(--st-pending); }
@@ -1260,11 +1264,18 @@ body.light-theme .st, body.light-theme .std {
   .st-down .st-punkt { animation: none; }
 }
 
-.st-name { flex: 1; min-width: 0; font-size: clamp(8px, 19cqmin, 2.4vh);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Der Name darf ZWEI Zeilen haben und ist dafuer groesser. Vorher: eine Zeile mit drei
+   Punkten am Ende und 19 % der Kachelhoehe -- bei 38 Diensten waren das 8 px, und von
+   "HA Wall Eurasburg Rechner" stand "H..." da (gemeldet am 2026-12-06: "kann man fast nicht
+   erkennen"). 31 % der Hoehe mal zwei Zeilen fuellt die Kachel zu gut zwei Dritteln; die
+   Obergrenze in vh haelt grosse Kacheln (wenige Dienste) wie bisher im Zaum.
+   -webkit-line-clamp statt white-space: Ein dritter Umbruch wird abgeschnitten, nicht gezeigt. */
+.st-name { flex: 1; min-width: 0; font-size: clamp(10px, 31cqmin, 2.6vh); line-height: 1.12;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden; overflow-wrap: break-word; }
 /* Die Zahlen sind Beiwerk: Sie beantworten "wie gut", nachdem der Punkt "ob" beantwortet hat.
    Tabellenziffern, damit die Spalte nicht zappelt, wenn sich eine Antwortzeit aendert. */
-.st-werte { flex: 0 0 auto; font-size: clamp(7px, 15cqmin, 1.9vh); color: var(--muted);
+.st-werte { flex: 0 0 auto; font-size: clamp(8px, 26cqmin, 1.9vh); color: var(--muted);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st-trenn { margin: 0 0.6cqmin; opacity: 0.5; }
 
