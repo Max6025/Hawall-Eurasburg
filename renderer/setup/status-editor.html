@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HA Wall Eurasburg – Statusseite einrichten</title>
+<link rel="icon" href="/shared/marke.png">
+<link rel="stylesheet" href="/shared/nav.css">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* Eigener Block wie auf status.html: Diese Muster braucht nur diese Seite. */
+  .wizard { max-width: 720px; }
+  .zeile-feld { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .zeile-feld > div { flex: 1 1 200px; }
+  .haken { display: flex; align-items: center; gap: 0.6rem; margin: 0.9rem 0 0; color: var(--text);
+    font-size: 0.95rem; cursor: pointer; }
+  .haken input { width: 1.2rem; height: 1.2rem; margin: 0; flex-shrink: 0; }
+
+  .dienst-kopf { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .dienst-kopf input[type="text"] { flex: 1 1 180px; margin: 0; }
+  .dienst-kopf button { margin: 0; padding: 0.55rem 0.9rem; font-size: 0.85rem; background: var(--surface2);
+    border: 1px solid var(--card-border); color: var(--text); }
+  .dienste { border: 1px solid var(--card-border); border-radius: 12px; margin-top: 0.7rem; overflow: hidden; }
+  .dienst { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.8rem;
+    border-bottom: 1px solid var(--card-border); }
+  .dienst:last-child { border-bottom: none; }
+  .dienst.aus { opacity: 0.5; }
+  .dienst input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; flex-shrink: 0; }
+  .dienst-punkt { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: #4a4b52; }
+  .dienst-punkt.up { background: #57c98a; }
+  .dienst-punkt.down { background: #e8623c; }
+  .dienst-punkt.pending { background: #f5b544; }
+  .dienst-punkt.maintenance { background: #5b8def; }
+  .dienst-name { flex: 1 1 40%; min-width: 0; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dienst input[type="text"] { flex: 1 1 45%; min-width: 0; margin: 0; padding: 0.45rem 0.6rem; font-size: 0.9rem; }
+  .dienst-leer { padding: 1rem; color: var(--muted); font-size: 0.9rem; }
+  @media (max-width: 760px) {
+    .dienst { flex-wrap: wrap; row-gap: 0.4rem; padding: 0.7rem 0.7rem; }
+    .dienst-name { flex: 1 1 60%; font-size: 1rem; }
+    .dienst input[type="text"] { flex: 1 1 100%; min-height: 44px; font-size: 16px; }
+    .dienst-kopf button { min-height: 44px; }
+  }
+</style>
+</head>
+<body>
+  <nav class="hawall-nav">
+    <div class="hawall-nav-brand"><img class="hawall-logo" src="/shared/marke.png" alt="" width="26" height="26"> HA Wall Eurasburg</div>
+    <div class="hawall-nav-links">
+      <a href="index.html">Verbindung</a>
+      <a href="editor.html">Karten</a>
+      <a href="design-import.html">Design-Import</a>
+      <a href="dashboards.html">Unterdashboards</a>
+      <a href="update.html">Update</a>
+      <a href="theme.html">Einstellungen</a>
+    </div>
+  </nav>
+  <div class="page-content">
+    <div class="wizard">
+      <h1 id="pageTitle">Statusseite einrichten</h1>
+      <p class="note" style="margin-top:0;">
+        Die Statusseite findet die überwachten Dienste weiterhin selbst. Hier legst du fest,
+        welche davon erscheinen, wie sie heißen und was in einer Kachel steht. Ohne Änderung
+        bleibt alles, wie es war.
+      </p>
+
+      <h2 style="margin-top:1.6rem;">Kacheln</h2>
+      <label class="haken"><input type="checkbox" id="antwortzeit">Antwortzeit anzeigen (ms)</label>
+      <label class="haken"><input type="checkbox" id="verfuegbarkeit">Verfügbarkeit der letzten 30 Tage anzeigen (%)</label>
+      <p class="hint-text">Ohne beide Zahlen gehört die ganze Kachel dem Namen – bei vielen
+        Diensten liest er sich dann deutlich leichter.</p>
+
+      <div class="zeile-feld">
+        <div>
+          <label for="spalten">Spalten</label>
+          <select id="spalten"></select>
+        </div>
+        <div>
+          <label for="sortierung">Reihenfolge</label>
+          <select id="sortierung">
+            <option value="zustand">Störungen zuerst, dann nach Name</option>
+            <option value="name">Immer nach Name (feste Plätze)</option>
+          </select>
+        </div>
+      </div>
+      <label for="kacheln">Welche Dienste bekommen eine Kachel</label>
+      <select id="kacheln">
+        <option value="alle">Alle Dienste</option>
+        <option value="stoerungen">Nur gestörte – ist alles erreichbar, steht nur das Urteil da</option>
+      </select>
+
+      <h2 style="margin-top:1.8rem;">Dienste <span id="dienstZahl" style="font-weight:400; color:var(--muted);"></span></h2>
+      <p class="hint-text" style="margin-top:0;">Haken weg: Der Dienst erscheint nicht und zählt nicht mit.
+        Rechts ein eigener Name – leer heißt, der Name aus Home Assistant gilt.</p>
+      <div class="dienst-kopf">
+        <input type="text" id="dienstFilter" placeholder="Dienst suchen …">
+        <button type="button" id="alleAn">Alle anzeigen</button>
+        <button type="button" id="alleAus">Alle ausblenden</button>
+      </div>
+      <div class="dienste" id="dienste"><div class="dienst-leer">Lade Dienste …</div></div>
+
+      <div class="speicherleiste">
+        <button id="saveBtn">Speichern</button>
+        <div id="result" class="result"></div>
+      </div>
+      <p class="hint-text" style="margin-top:1.6rem;">
+        <a href="dashboards.html" style="color:var(--accent); font-weight:600; text-decoration:none;">← Zurück zu den Unterdashboards</a>
+      </p>
+    </div>
+  </div>
+<script src="/shared/nav.js"></script>
+<script src="/shared/dashboard-render.js"></script>
+<script src="status-editor.js"></script>
+</body>
+</html>

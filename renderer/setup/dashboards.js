@@ -38,14 +38,13 @@ async function load() {
   dashboards.forEach(d => {
     const row = document.createElement('div');
     row.className = 'dash-item';
-    // Die Statusseite hat KEINE Einrichtung -- sie sucht ihre Dienste selbst. Statt eines
-    // Links, der auf eine leere Seite fuehrt, steht dort, warum es nichts einzustellen gibt:
-    // Ein Knopf, der nichts tut, laesst einen suchen, was man falsch gemacht hat.
+    // Die Statusseite sucht ihre Dienste selbst -- einrichten muss man sie nicht. Seit 1.0.57
+    // KANN man: Dienste ausblenden, umbenennen, Spalten und Kachelinhalt (status-editor.html).
     const art = { tracker: '📍 Tracker', status: '🩺 Status' }[d.type] || '🃏 Karten';
     const einrichten = d.type === 'tracker'
       ? `<a class="edit-link" href="tracker-editor.html?dashboard=${encodeURIComponent(d.id)}">Einrichten</a>`
       : d.type === 'status'
-        ? '<span class="note" style="margin:0;">findet die Dienste selbst</span>'
+        ? `<a class="edit-link" href="status-editor.html?dashboard=${encodeURIComponent(d.id)}">Einrichten</a>`
         : `<a class="edit-link" href="editor.html?dashboard=${encodeURIComponent(d.id)}">Karten bearbeiten</a>`;
     row.innerHTML = `
       <input type="text" value="${d.name}" data-id="${d.id}">
@@ -290,7 +289,7 @@ $('createBtn').addEventListener('click', async () => {
     $('newTrackerEntity').value = '';
     $('result').textContent = {
       tracker: 'Angelegt – Zeitraum & Details findest du unter "Einrichten".',
-      status: 'Angelegt – es gibt nichts einzustellen: Die Seite sucht die überwachten Dienste selbst.'
+      status: 'Angelegt – die Seite sucht die überwachten Dienste selbst. Unter „Einrichten“ lassen sich Dienste ausblenden und umbenennen.'
     }[type] || 'Angelegt – jetzt "Karten bearbeiten" nutzen, um Inhalte hinzuzufügen.';
     $('result').className = 'result ok';
     load();

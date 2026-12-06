@@ -21,6 +21,10 @@
 // die Rastergroesse und ein Beispiel. Ohne das raet ein Modell die Kartennamen -- und liegt
 // daneben.
 
+// Die Einstellungen einer Statusseite gehen beim Aus- und Einspielen durch dieselbe Funktion
+// wie in der Anzeige -- eine Datei von Hand darf nichts hineinbringen, was die Seite nicht kennt.
+const { statusEinstellungen } = require('../renderer/shared/dashboard-render.js');
+
 const FORMAT = 'hawall-eurasburg/dashboard';
 
 // Das Format der Vorlage wird beim Import MITGELESEN, aber nie geschrieben.
@@ -116,12 +120,11 @@ function exportieren(dashboard, kartenArten) {
     karten
   };
 
-  // Eine Statusseite hat nichts, was mitreisen koennte: kein Layout, keine Einstellungen.
-  // Sie wird trotzdem ausgegeben und eingelesen -- sonst ist ausgerechnet die Seite, die man
-  // ohne Arbeit auf einem zweiten Panel haben moechte, die einzige, die man nicht mitnehmen
-  // kann. Beim Einspielen entsteht sie leer und sucht sich ihre Dienste dort selbst.
+  // Eine Statusseite hat kein Layout -- sie sucht ihre Dienste selbst. Mit reisen ihre
+  // Einstellungen (ausgeblendete Dienste, eigene Namen, Spalten ...), sofern es welche gibt.
   if (datei.art === 'status') {
     datei.karten = [];
+    if (d.statusEinstellungen) datei.status = statusEinstellungen(d.statusEinstellungen);
   }
 
   if (datei.art === 'tracker') {
@@ -290,6 +293,9 @@ function importieren(roh, kartenArten) {
       : ((roh.art === 'tracker' || roh.type === 'tracker') ? 'tracker' : 'cards'),
     layout
   };
+  if (dashboard.type === 'status' && (roh.status || roh.statusEinstellungen)) {
+    dashboard.statusEinstellungen = statusEinstellungen(roh.status || roh.statusEinstellungen);
+  }
   if (dashboard.type === 'tracker') {
     dashboard.trackerEntity = (roh.tracker && roh.tracker.entitaet) || roh.trackerEntity || '';
     const akku = (roh.tracker && roh.tracker.akku) || roh.trackerBatteryEntity;

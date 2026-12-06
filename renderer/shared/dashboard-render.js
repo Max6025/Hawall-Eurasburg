@@ -4009,6 +4009,43 @@
     up: { rang: 3, text: 'Erreichbar', klasse: 'st-up' }
   };
 
+  // --- Einstellungen der Statusseite ---------------------------------------------------------
+  //
+  // Die Seite findet ihre Dienste weiterhin selbst -- das bleibt der Normalfall, und ohne
+  // Einstellungen sieht sie aus wie zuvor. Gewuenscht am 2026-12-06 ("mir fehlen Einstellungen
+  // fuer die Statusseite"): Bei 38 Diensten will man die unwichtigen weglassen, kryptische
+  // Namen ersetzen und entscheiden, was in einer Kachel steht.
+  //
+  // EINE Funktion macht aus dem, was gespeichert ist, etwas Vollstaendiges -- fuer die Anzeige,
+  // die Einrichtungsseite, den Server und den Export. Was hier nicht durchkommt, gibt es nicht.
+  const STATUS_SPALTEN_MAX = 8;
+  function statusEinstellungen(roh) {
+    const r = (roh && typeof roh === 'object') ? roh : {};
+    const namen = {};
+    if (r.namen && typeof r.namen === 'object') {
+      for (const [id, name] of Object.entries(r.namen)) {
+        const text = String(name == null ? '' : name).trim().slice(0, 60);
+        if (text && /^[a-z_]+\.[a-z0-9_]+$/.test(id)) namen[id] = text;
+      }
+    }
+    const spalten = Math.round(Number(r.spalten) || 0);
+    return {
+      // Kennungen der Dienste, die NICHT erscheinen sollen. Eine Sperrliste, keine Auswahl:
+      // Ein Dienst, der neu in Uptime Kuma angelegt wird, soll von selbst auftauchen.
+      ausgeblendet: Array.isArray(r.ausgeblendet)
+        ? Array.from(new Set(r.ausgeblendet.map(String).filter(id => /^[a-z_]+\.[a-z0-9_]+$/.test(id)))) : [],
+      namen,
+      antwortzeit: r.antwortzeit !== false,
+      verfuegbarkeit: r.verfuegbarkeit !== false,
+      // 0 = die Seite rechnet selbst (statusRaster).
+      spalten: spalten >= 1 && spalten <= STATUS_SPALTEN_MAX ? spalten : 0,
+      sortierung: r.sortierung === 'name' ? 'name' : 'zustand',
+      // 'stoerungen' zeigt als Kacheln nur, was nicht erreichbar ist. Die Zaehlung im Kopf
+      // ("35 von 38") nennt weiterhin alle.
+      kacheln: r.kacheln === 'stoerungen' ? 'stoerungen' : 'alle'
+    };
+  }
+
   // Der Name der Statusentitaet endet auf " Status" -- in beiden Sprachen dasselbe Wort.
   function statusName(zustand) {
     const roh = (zustand.attributes && zustand.attributes.friendly_name) || zustand.entity_id;
@@ -4029,7 +4066,10 @@
    * Namen: `_antwortzeit` heisst auf einem englischen Home Assistant `_response_time`, und
    * eine Liste mit beiden Schreibweisen waere beim naechsten Sprachwechsel wieder unvollstaendig.
    */
-  function statusMonitore(statesById) {
+  function statusMonitore(statesById, einstellungen) {
+    // `einstellungen === null` heisst ausdruecklich: ALLE, mit den Namen aus Home Assistant --
+    // so fragt die Einrichtungsseite, die ja gerade die ausgeblendeten zeigen muss.
+    const einst = einstellungen === null ? null : statusEinstellungen(einstellungen);
     const alle = Object.values(statesById || {}).filter(s => s && s.entity_id);
     const einheit = (e) => (e.attributes && e.attributes.unit_of_measurement) || '';
     // Nur was wirklich eine Zahl ist. `Number('unavailable')` ist NaN, und NaN laeuft lautlos
@@ -4055,6 +4095,7 @@
       const geschwister = alle.filter(g => g.entity_id !== s.entity_id && g.entity_id.startsWith(stamm));
       if (!geschwister.length) continue;
       if (geschwister.some(g => String(g.state) === 'group')) continue;
+      if (einst && einst.ausgeblendet.includes(s.entity_id)) continue;
 
       const ms = geschwister.find(g => einheit(g) === 'ms');
       const quote = geschwister.find(g => einheit(g) === '%' && /30/.test(g.entity_id));
@@ -4069,15 +4110,21 @@
         // Verlauf, und sie hier noch einmal zu suchen hiesse, die Geschwister-Suche ein
         // zweites Mal zu schreiben.
         msId: ms ? ms.entity_id : '',
-        name: statusName(s),
+        // Der eigene Name aus den Einstellungen gewinnt; `haName` bleibt daneben stehen, weil
+        // die Sammel-Entitaet ihre Stoerungen unter DIESEM Namen meldet.
+        name: (einst && einst.namen[s.entity_id]) || statusName(s),
+        haName: statusName(s),
         zustand: String(s.state),
         ms: gerundet === null ? null : Math.round(gerundet),
         quote: zahl(quote)
       });
     }
 
-    raus.sort((a, b) => (STATUS_ZUSTAENDE[a.zustand].rang - STATUS_ZUSTAENDE[b.zustand].rang)
-      || a.name.localeCompare(b.name, 'de'));
+    // Vorgabe: das Kaputte zuerst. Wer lieber immer dieselbe Kachel an derselben Stelle hat,
+    // sortiert nach Namen -- die Stoerungen stehen ohnehin gross darueber.
+    const nachName = (a, b) => a.name.localeCompare(b.name, 'de');
+    raus.sort(einst && einst.sortierung === 'name' ? nachName
+      : (a, b) => (STATUS_ZUSTAENDE[a.zustand].rang - STATUS_ZUSTAENDE[b.zustand].rang) || nachName(a, b));
     return raus;
   }
 
@@ -4109,11 +4156,27 @@
   }
 
   /** Was gerade nicht stimmt: nach Art gruppiert, mit Gesamtzahl. */
-  function statusProbleme(statesById, monitore) {
+  function statusProbleme(statesById, monitore, einstellungen) {
     const sammler = statusSammler(statesById);
     if (sammler) {
+      // Die Sammel-Entitaet nennt ihre Stoerungen beim Namen aus Home Assistant. Ein
+      // ausgeblendeter Dienst darf hier nicht trotzdem als Stoerung stehen (sonst zaehlt der
+      // Kopf etwas, das man nirgends sieht), und ein umbenannter soll so heissen wie seine
+      // Kachel. Beides geht nur ueber den Namen -- eine Kennung liefert die Sammel-Entitaet
+      // nicht. Was keinem Dienst zuzuordnen ist (Integrationen, Hardware), bleibt, wie es ist.
+      const einst = statusEinstellungen(einstellungen);
+      const alleNamen = new Map(statusMonitore(statesById, null).map(m => [m.haName, m.entity_id]));
+      const uebersetzen = (text) => {
+        const id = alleNamen.get(text);
+        if (!id) return text;
+        if (einst.ausgeblendet.includes(id)) return null;
+        return einst.namen[id] || text;
+      };
       const gruppen = STATUS_GRUPPEN
-        .map(([k, titel]) => ({ titel, eintraege: (sammler.attributes[k] || []).map(String) }))
+        .map(([k, titel]) => ({
+          titel,
+          eintraege: (sammler.attributes[k] || []).map(String).map(uebersetzen).filter(e => e !== null)
+        }))
         .filter(g => g.eintraege.length);
       return {
         gruppen,
@@ -4160,11 +4223,11 @@
    * einzelnen Ping; die Seite wuerde sich dauernd neu bauen, um eine Zahl zu drehen, die
    * niemand von der Wand abliest. Sie kommen mit dem regelmaessigen Abruf nach.
    */
-  function statusEntitaeten(statesById) {
+  function statusEntitaeten(statesById, einstellungen) {
     const raus = new Set();
     const sammler = statusSammler(statesById);
     if (sammler) raus.add(sammler.entity_id);
-    for (const m of statusMonitore(statesById)) raus.add(m.entity_id);
+    for (const m of statusMonitore(statesById, einstellungen)) raus.add(m.entity_id);
     return raus;
   }
 
@@ -4179,11 +4242,18 @@
    * passt -- ohne Home Assistant und ohne Bildschirm.
    */
   function statusAnsicht(statesById, opts = {}) {
-    const monitore = statusMonitore(statesById);
-    const probleme = statusProbleme(statesById, monitore);
+    const einst = statusEinstellungen(opts.einstellungen);
+    const monitore = statusMonitore(statesById, einst);
+    const probleme = statusProbleme(statesById, monitore, einst);
     const ok = probleme.anzahl === 0;
     const erreichbar = monitore.filter(m => m.zustand === 'up').length;
-    const raster = statusRaster(monitore.length, opts.seitenverhaeltnis);
+    // Welche Dienste eine Kachel bekommen. Gezaehlt wird im Kopf weiterhin ueber ALLE.
+    const gezeigt = einst.kacheln === 'stoerungen' ? monitore.filter(m => m.zustand !== 'up') : monitore;
+    let raster = statusRaster(gezeigt.length, opts.seitenverhaeltnis);
+    if (einst.spalten) {
+      const spalten = Math.min(einst.spalten, Math.max(1, gezeigt.length));
+      raster = { spalten, zeilen: Math.ceil(Math.max(1, gezeigt.length) / spalten) };
+    }
 
     // Nichts gefunden heisst NICHT "alles in Ordnung". Ein gruener Haken ueber einer leeren
     // Flaeche ist die gefaehrlichste Anzeige von allen: Sie sagt "geprueft", und geprueft
@@ -4224,15 +4294,22 @@
     const zahl = (v, einheit, stellen) => (v === null || !Number.isFinite(v)) ? ''
       : v.toLocaleString('de-DE', { minimumFractionDigits: stellen, maximumFractionDigits: stellen }) + einheit;
 
-    const kacheln = monitore.length ? `
+    // Was in der Kachel neben dem Namen steht, ist einstellbar. Ohne beide Zahlen gehoert die
+    // ganze Breite dem Namen -- bei vierzig Diensten der Unterschied zwischen lesbar und nicht.
+    const werte = (m) => {
+      const ms = einst.antwortzeit ? zahl(m.ms, ' ms', 0) : '';
+      const quote = einst.verfuegbarkeit ? zahl(m.quote, ' %', 1) : '';
+      if (!ms && !quote) return '';
+      return `<span class="st-werte">${esc(ms)}${
+        ms && quote ? '<span class="st-trenn">·</span>' : ''}${esc(quote)}</span>`;
+    };
+    const kacheln = gezeigt.length ? `
       <div class="st-raster" style="--st-spalten:${raster.spalten};--st-zeilen:${raster.zeilen}">
-        ${monitore.map(m => `
+        ${gezeigt.map(m => `
           <div class="st-kachel ${STATUS_ZUSTAENDE[m.zustand].klasse}" data-entity="${esc(m.entity_id)}">
             <span class="st-punkt" aria-hidden="true"></span>
             <span class="st-name">${esc(m.name)}</span>
-            <span class="st-werte">${esc(zahl(m.ms, ' ms', 0))}${
-              m.ms !== null && m.quote !== null ? '<span class="st-trenn">·</span>' : ''
-            }${esc(zahl(m.quote, ' %', 1))}</span>
+            ${werte(m)}
           </div>`).join('')}
       </div>` : '';
 
@@ -4432,6 +4509,7 @@
     // Dadurch laesst sich pruefen, dass das Ausgefallene oben steht und dass die Zahl in der
     // Ueberschrift zur Liste darunter passt -- ohne Home Assistant und ohne Bildschirm.
     statusMonitore, statusProbleme, statusRaster, statusAnsicht, statusEntitaeten, STATUS_ZUSTAENDE,
+    statusEinstellungen, STATUS_SPALTEN_MAX,
     // Was hinter einer Kachel steckt. `statusBalken` ist eine reine Funktion, weil sich sonst
     // nur durch einen echten Ausfall pruefen laesst, ob ein kurzer darin sichtbar bleibt.
     statusBalken, statusEreignisse, statusDetail, STATUS_BALKEN_FELDER,

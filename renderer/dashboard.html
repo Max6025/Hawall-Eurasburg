@@ -328,6 +328,16 @@ function ansichtUmschalten(art) {
  * Gemessen wird nach dem Einblenden -- ein `display: none` hat die Groesse 0, und bei 0 waere
  * die Rechnung ein Raten.
  */
+/**
+ * Die Einstellungen der gerade gezeigten Statusseite (ausgeblendete Dienste, eigene Namen,
+ * Spalten ...). Sie reisen in der Dashboard-Liste mit, die ohnehin alle zehn Sekunden kommt --
+ * eine Aenderung in der Einrichtung steht deshalb ohne eigenen Abruf auf der Wand.
+ */
+function statusEinstellungenJetzt() {
+  const d = dashboardOrder.find(x => x.id === currentDashboardId);
+  return (d && d.statusEinstellungen) || null;
+}
+
 async function renderStatusView() {
   const el = $('statusView');
   if (!el) return;
@@ -335,7 +345,8 @@ async function renderStatusView() {
   if (d && d.name) $('title').textContent = d.name;
   const kasten = el.getBoundingClientRect();
   el.innerHTML = DashboardRender.statusAnsicht(statesById, {
-    seitenverhaeltnis: kasten.height > 0 ? kasten.width / kasten.height : 0
+    seitenverhaeltnis: kasten.height > 0 ? kasten.width / kasten.height : 0,
+    einstellungen: statusEinstellungenJetzt()
   });
   // Dieselbe Rolle wie `kartenEntitaeten()` bei den Karten: Ohne das traegt der Filter der
   // Live-Verbindung noch das vorher gezeigte Dashboard.
@@ -345,7 +356,7 @@ async function renderStatusView() {
     kachel.addEventListener('click', () => statusDetailOeffnen(kachel.dataset.entity));
   }
 
-  letzteAnzeigeEntitaeten = DashboardRender.statusEntitaeten(statesById);
+  letzteAnzeigeEntitaeten = DashboardRender.statusEntitaeten(statesById, statusEinstellungenJetzt());
   if (config && config.sunEntity) letzteAnzeigeEntitaeten.add(config.sunEntity);
   if (config && config.notifyEntity) letzteAnzeigeEntitaeten.add(config.notifyEntity);
   (schonerLayout || []).forEach(e => { if (e.entity_id) letzteAnzeigeEntitaeten.add(e.entity_id); });
@@ -2270,7 +2281,7 @@ async function detailAktualisieren() {
 
   // Eine Statuskachel hat keine Karte und keine Einstellungen -- sie kommt aus den Zustaenden.
   if (detailLaeuft.art === 'status') {
-    const monitor = DashboardRender.statusMonitore(statesById)
+    const monitor = DashboardRender.statusMonitore(statesById, statusEinstellungenJetzt())
       .find(m => m.entity_id === entity_id);
     if (!monitor) { detailSchliessen(); return; }
     const [zustandsVerlauf, msVerlauf] = await Promise.all([

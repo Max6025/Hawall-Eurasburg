@@ -1,6 +1,6 @@
 // Der dritte Dashboard-Typ: „Status".
 //
-// Er ist der einzige, den man NICHT einrichtet -- er sucht sich seine Dienste selbst. Genau
+// Er ist der einzige, den man nicht einrichten MUSS -- er sucht sich seine Dienste selbst. Genau
 // darin steckt das Risiko: Eine Erkennung, die am Namen haengt, findet nach einem Sprach-
 // oder Versionswechsel nichts mehr, und eine Seite, die nichts findet, sieht aus wie eine
 // Seite, auf der alles in Ordnung ist. Dagegen sind die Tests hier.
@@ -478,3 +478,154 @@ test('Jede Klasse des Kachel-Fensters hat eine Regel im CSS', () => {
   assert.deepStrictEqual([...imJs].filter(k => !imCss.has(k)), [], 'Klassen ohne CSS-Regel');
   assert.deepStrictEqual([...imCss].filter(k => !imJs.has(k)), [], 'CSS-Regeln ohne Verwendung');
 });
+
+// --- Einstellungen (seit 1.0.57) ----------------------------------------------------------------
+//
+// Gewuenscht am 2026-12-06: "mir fehlen Einstellungen fuer die Statusseite". Die Seite findet
+// ihre Dienste weiterhin selbst; einstellen laesst sich, welche erscheinen, wie sie heissen und
+// was in einer Kachel steht.
+
+const dreiDienste = () => welt(
+  z => monitor(z, 'sensor.router', 'Router', 'up'),
+  z => monitor(z, 'sensor.nas', 'NAS', 'down'),
+  z => monitor(z, 'sensor.drucker', 'Drucker', 'up'));
+
+test('Ohne Einstellungen sieht die Seite aus wie zuvor', () => {
+  const z = dreiDienste();
+  assert.strictEqual(R.statusAnsicht(z, { seitenverhaeltnis: 2 }),
+    R.statusAnsicht(z, { seitenverhaeltnis: 2, einstellungen: {} }));
+  assert.strictEqual(R.statusAnsicht(z, { seitenverhaeltnis: 2 }),
+    R.statusAnsicht(z, { seitenverhaeltnis: 2, einstellungen: R.statusEinstellungen(null) }));
+});
+
+test('statusEinstellungen laesst nur durch, was die Seite versteht', () => {
+  const e = R.statusEinstellungen({
+    ausgeblendet: ['sensor.nas_status', 'sensor.nas_status', 7, '<script>'],
+    namen: { 'sensor.router_status': '  Fritzbox  ', 'nicht eine kennung': 'x', 'sensor.leer_status': '   ' },
+    spalten: '99', sortierung: 'quatsch', kacheln: 'stoerungen', antwortzeit: false, fremd: 1
+  });
+  assert.deepStrictEqual(e, {
+    ausgeblendet: ['sensor.nas_status'],
+    namen: { 'sensor.router_status': 'Fritzbox' },
+    antwortzeit: false, verfuegbarkeit: true,
+    spalten: 0, sortierung: 'zustand', kacheln: 'stoerungen'
+  });
+  // Zweimal hindurch aendert nichts -- Server, Anzeige und Export rufen sie alle.
+  assert.deepStrictEqual(R.statusEinstellungen(e), e);
+  assert.strictEqual(R.statusEinstellungen({ spalten: 4 }).spalten, 4);
+  assert.strictEqual(R.statusEinstellungen({ spalten: R.STATUS_SPALTEN_MAX + 1 }).spalten, 0);
+});
+
+test('Ein ausgeblendeter Dienst erscheint nicht und zaehlt nicht mit', () => {
+  const z = dreiDienste();
+  const html = R.statusAnsicht(z, { einstellungen: { ausgeblendet: ['sensor.nas_status'] } });
+  assert.doesNotMatch(html, /NAS/);
+  assert.match(html, /2 von 2 Diensten erreichbar/);
+  assert.match(html, /Alles in Ordnung/, 'der ausgefallene Dienst ist ausgeblendet -- dann ist er auch keine Stoerung');
+  // Die Einrichtungsseite fragt mit `null` und bekommt ALLE, sonst liesse sich nichts wieder einblenden.
+  assert.strictEqual(R.statusMonitore(z, null).length, 3);
+  // Und der Live-Filter traegt den ausgeblendeten nicht mehr.
+  assert.ok(!R.statusEntitaeten(z, { ausgeblendet: ['sensor.nas_status'] }).has('sensor.nas_status'));
+});
+
+test('Ein eigener Name steht auf der Kachel UND in der Stoerung', () => {
+  const z = dreiDienste();
+  z['sensor.sammel'] = { entity_id: 'sensor.sammel', state: '1',
+    attributes: { alle: ['NAS'], kuma: ['NAS'], integrationen: [], hardware: ['Platte 2: attention'] } };
+  const einst = { namen: { 'sensor.nas_status': 'Datengrab' } };
+  const html = R.statusAnsicht(z, { einstellungen: einst });
+  assert.match(html, /<span class="st-name">Datengrab<\/span>/);
+  assert.match(html, /<span class="st-pille">Datengrab<\/span>/);
+  assert.doesNotMatch(html, />NAS</);
+  // Was keinem Dienst gehoert, bleibt woertlich stehen.
+  assert.match(html, /Platte 2: attention/);
+  // Ausgeblendet verschwindet er auch aus der Sammel-Meldung -- sonst zaehlte der Kopf etwas,
+  // das man nirgends sieht.
+  const ohne = R.statusProbleme(z, [], { ausgeblendet: ['sensor.nas_status'] });
+  assert.strictEqual(ohne.anzahl, 1);
+  assert.deepStrictEqual(ohne.gruppen.map(g => g.titel), ['Hardware']);
+});
+
+test('Die Zahlen in der Kachel lassen sich einzeln abschalten', () => {
+  const z = dreiDienste();
+  assert.match(R.statusAnsicht(z, {}), /24 ms<span class="st-trenn">·<\/span>99,5 %/);
+  const nurMs = R.statusAnsicht(z, { einstellungen: { verfuegbarkeit: false } });
+  assert.match(nurMs, /24 ms<\/span>/);
+  assert.doesNotMatch(nurMs, /99,5 %|st-trenn/);
+  const keine = R.statusAnsicht(z, { einstellungen: { antwortzeit: false, verfuegbarkeit: false } });
+  assert.doesNotMatch(keine, /st-werte/, 'ohne Zahlen gehoert die Kachel dem Namen -- kein leerer Kasten daneben');
+});
+
+test('Feste Spalten, feste Plaetze, nur Stoerungen', () => {
+  const z = dreiDienste();
+  assert.match(R.statusAnsicht(z, { seitenverhaeltnis: 3, einstellungen: { spalten: 2 } }),
+    /--st-spalten:2;--st-zeilen:2/);
+  // Mehr Spalten als Dienste gibt es nicht.
+  assert.match(R.statusAnsicht(z, { einstellungen: { spalten: 8 } }), /--st-spalten:3;--st-zeilen:1/);
+  // Vorgabe: das Kaputte zuerst. Nach Name: immer dieselbe Reihenfolge.
+  assert.deepStrictEqual(R.statusMonitore(z).map(m => m.name), ['NAS', 'Drucker', 'Router']);
+  assert.deepStrictEqual(R.statusMonitore(z, { sortierung: 'name' }).map(m => m.name), ['Drucker', 'NAS', 'Router']);
+  // Nur gestoerte Dienste als Kachel -- gezaehlt wird im Kopf weiter ueber alle.
+  const nur = R.statusAnsicht(z, { einstellungen: { kacheln: 'stoerungen' } });
+  assert.strictEqual((nur.match(/class="st-kachel /g) || []).length, 1);
+  assert.match(nur, /2 von 3 Diensten erreichbar/);
+  // Ist alles erreichbar, steht nur das Urteil da -- und kein leeres Raster.
+  const gut = welt(z2 => monitor(z2, 'sensor.router', 'Router', 'up'));
+  assert.doesNotMatch(R.statusAnsicht(gut, { einstellungen: { kacheln: 'stoerungen' } }), /st-raster/);
+});
+
+test('Die Einstellungen kommen bis zur Anzeige und gehen durch EINE Pruefung', () => {
+  const server = lies('server', 'setup-server.js');
+  assert.match(server, /list\[idx\]\.statusEinstellungen = statusEinstellungen\(req\.body\.statusEinstellungen\)/);
+  assert.match(server, /kurz\.statusEinstellungen = statusEinstellungen\(d\.statusEinstellungen\)/,
+    'die Liste muss sie mitbringen -- die Anzeige holt nur die Liste');
+  const seite = lies('renderer', 'dashboard.html');
+  assert.match(seite, /einstellungen: statusEinstellungenJetzt\(\)/);
+  assert.match(seite, /statusEntitaeten\(statesById, statusEinstellungenJetzt\(\)\)/);
+  assert.match(seite, /statusMonitore\(statesById, statusEinstellungenJetzt\(\)\)/, 'das Fenster hinter der Kachel zeigt sonst den alten Namen');
+  // Die Einrichtungsseite ist verlinkt und nimmt die Dienste aus DERSELBEN Funktion wie die Wand.
+  assert.match(lies('renderer', 'setup', 'dashboards.js'), /status-editor\.html\?dashboard=/);
+  assert.match(lies('renderer', 'setup', 'status-editor.js'), /DashboardRender\.statusMonitore\(statesById, null\)/);
+});
+
+test('Die Einstellungen reisen beim Aus- und Einspielen mit', () => {
+  const A = require('../server/dashboard-austausch.js');
+  const einst = { ausgeblendet: ['sensor.nas_status'], namen: { 'sensor.router_status': 'Fritzbox' }, spalten: 4 };
+  const { datei } = A.exportieren({ id: 'db_1', name: 'Hausstatus', type: 'status', layout: [], statusEinstellungen: einst }, {});
+  assert.deepStrictEqual(datei.status, R.statusEinstellungen(einst));
+  const rein = A.importieren(datei);
+  assert.strictEqual(rein.ok, true, JSON.stringify(rein.fehler));
+  assert.deepStrictEqual(rein.dashboard.statusEinstellungen, R.statusEinstellungen(einst));
+  // Eine Datei von Hand bringt nichts hinein, was die Seite nicht kennt.
+  const boese = A.importieren({ ...datei, status: { spalten: 500, namen: { x: 'y' }, fremd: true } });
+  assert.deepStrictEqual(boese.dashboard.statusEinstellungen, R.statusEinstellungen(null));
+});
+
+test('Im Weihnachtsdesign sind die Flaechen der Statusseite deckend', () => {
+  // 2026-12-06: "kann man fast nicht erkennen" -- Glas mit heller Schrift vor hellblauem Himmel.
+  const css = lies('renderer', 'shared', 'anlass.css');
+  const regel = (sel) => {
+    const i = css.indexOf(sel + ' {');
+    assert.ok(i >= 0, `keine Regel fuer ${sel}`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  assert.match(regel('body.anlass-weihnachten .st-kachel'), /background: var\(--st-papier\); color: var\(--st-tinte\)/);
+  assert.match(regel('body.anlass-weihnachten .st-stoerungen'), /background: var\(--st-papier\)/);
+  assert.match(regel('body.anlass-weihnachten .st-kopf-ok'), /background: linear-gradient/);
+  assert.match(regel('body.anlass-weihnachten .st-kopf-alarm'), /background: linear-gradient/);
+  // Das Papier ist eine volle Farbe, kein Glas.
+  assert.match(css, /--st-papier: #[0-9a-f]{6};/);
+});
+
+test('Die Kachel misst ihre Abstaende nicht in cqmin, und der Name darf zwei Zeilen haben', () => {
+  const css = lies('renderer', 'shared', 'dashboard.css');
+  const i = css.indexOf('.st-kachel {');
+  const kachel = css.slice(i, css.indexOf('}', i)).replace(/\/\*[\s\S]*?\*\//g, '');
+  // Auf dem Behaelter selbst zaehlt cqmin gegen das FENSTER: 4cqmin waren 34 px je Seite.
+  assert.doesNotMatch(kachel, /cqmin/);
+  const j = css.indexOf('.st-name {');
+  const name = css.slice(j, css.indexOf('}', j));
+  assert.match(name, /-webkit-line-clamp: 2/);
+  assert.doesNotMatch(name, /white-space: nowrap/);
+});
+

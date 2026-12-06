@@ -6,7 +6,7 @@ const austausch = require('./dashboard-austausch');
 // Das Render-Modul kennt die Kartenarten. Es laesst sich in Node laden (dafuer wurde es
 // seinerzeit vom Fenster geloest) -- so gibt es die Liste nur EINMAL, statt sie hier ein
 // zweites Mal zu pflegen und beim naechsten neuen Kartentyp zu vergessen.
-const { CARD_TYPES } = require('../renderer/shared/dashboard-render.js');
+const { CARD_TYPES, statusEinstellungen } = require('../renderer/shared/dashboard-render.js');
 const { HaLive } = require('./ha-live');
 const { TorBeobachter } = require('../control/torzeiten');
 const { SCHWELLE_MINDESTENS } = require('../renderer/shared/akku.js');
@@ -1109,7 +1109,17 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
   // --- Zusaetzliche, eigenstaendige Dashboards (Unterdashboards) ------------------------
   app.get('/api/dashboards', (req, res) => {
     const list = store.get('dashboards') || [];
-    res.json({ ok: true, dashboards: list.map(d => ({ id: d.id, name: d.name, type: d.type || 'cards' })) });
+    res.json({
+      ok: true,
+      dashboards: list.map(d => {
+        const kurz = { id: d.id, name: d.name, type: d.type || 'cards' };
+        // Die Einstellungen einer Statusseite reisen in der Liste mit: Die Anzeige holt die
+        // Liste ohnehin alle zehn Sekunden und braucht dann keinen zweiten Abruf, um zu
+        // wissen, welche Dienste ausgeblendet sind. Sie sind klein -- ein Layout waere es nicht.
+        if (kurz.type === 'status' && d.statusEinstellungen) kurz.statusEinstellungen = statusEinstellungen(d.statusEinstellungen);
+        return kurz;
+      })
+    });
   });
 
   app.get('/api/dashboards/:id', (req, res) => {
@@ -1212,6 +1222,10 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     const idx = list.findIndex(x => x.id === req.params.id);
     if (idx === -1) return res.status(404).json({ ok: false, error: 'Dashboard nicht gefunden' });
     const { name, layout, trackerEntity, trackerBatteryEntity, trackerTractiveId, trackerIconDataUrl, trackerDefaultZoom, trackerShowZones, trackerAutoCenter } = req.body || {};
+    // Durch dieselbe Funktion wie in der Anzeige: Gespeichert wird nur, was sie versteht.
+    if (req.body && req.body.statusEinstellungen !== undefined) {
+      list[idx].statusEinstellungen = statusEinstellungen(req.body.statusEinstellungen);
+    }
     if (name !== undefined) list[idx].name = name;
     if (layout !== undefined) list[idx].layout = layout;
     if (trackerEntity !== undefined) list[idx].trackerEntity = trackerEntity;
