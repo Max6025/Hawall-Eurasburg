@@ -4042,7 +4042,10 @@
       sortierung: r.sortierung === 'name' ? 'name' : 'zustand',
       // 'stoerungen' zeigt als Kacheln nur, was nicht erreichbar ist. Die Zaehlung im Kopf
       // ("35 von 38") nennt weiterhin alle.
-      kacheln: r.kacheln === 'stoerungen' ? 'stoerungen' : 'alle'
+      kacheln: r.kacheln === 'stoerungen' ? 'stoerungen' : 'alle',
+      // Der Knopf unten rechts, der den QR-Code zur Einrichtung zeigt. Ab Werk an -- er ist
+      // der Weg, auf dem man ueberhaupt erfaehrt, dass sich hier etwas einstellen laesst.
+      einrichtenKnopf: r.einrichtenKnopf !== false
     };
   }
 
@@ -4231,6 +4234,7 @@
     return raus;
   }
 
+  const STATUS_QR_ZEICHEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20v.01M17 20h4v-3"/></svg>';
   const STATUS_HAKEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
   const STATUS_ALARM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L1.5 21h21z"/><path d="M12 9v5"/><circle cx="12" cy="17.6" r="1.1" fill="currentColor" stroke="none"/></svg>';
 
@@ -4313,7 +4317,33 @@
           </div>`).join('')}
       </div>` : '';
 
-    return `<div class="st">${kopf}${stoerungen}${kacheln}</div>`;
+    // Der Weg zur Einrichtung: ein Knopf unten, der einen QR-Code zeigt (gewuenscht am
+    // 2026-12-06). Nur wenn der Aufrufer ihn haben will -- die Probe und die Tests der
+    // Kachelflaeche brauchen ihn nicht -- und wenn er nicht abgeschaltet ist.
+    const fuss = (opts.einrichten && einst.einrichtenKnopf) ? `
+      <div class="st-fuss">
+        <button type="button" class="st-einrichten" data-act="einrichten">${STATUS_QR_ZEICHEN}<span>Am Handy einrichten</span></button>
+      </div>` : '';
+
+    return `<div class="st">${kopf}${stoerungen}${kacheln}${fuss}</div>`;
+  }
+
+  /**
+   * Unter welcher Adresse die Einrichtung von einem anderen Geraet aus zu erreichen ist.
+   *
+   * `basis` kommt vom Server (/api/adresse) und ist die Adresse, ueber die das Panel selbst ins
+   * Netz geht. Fehlt sie, bleibt die Liste aller Adressen -- und da zaehlt die Reihenfolge
+   * NICHT: Auf dem Surface steht ein virtueller Adapter (192.168.56.1) vor dem WLAN. Deshalb
+   * gewinnt die Adresse, die im selben Netz liegt wie Home Assistant.
+   */
+  function einrichtungsAdresse(d = {}) {
+    const pfad = String(d.pfad || '/setup/');
+    if (d.basis && /^https?:\/\/[^/\s]+$/.test(d.basis)) return d.basis + pfad;
+    const ips = (Array.isArray(d.ips) ? d.ips : []).filter(ip => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip));
+    if (!ips.length || !d.port) return '';
+    const m = /\/\/(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}/.exec(String(d.haUrl || ''));
+    const wahl = (m && ips.find(ip => ip.startsWith(m[1] + '.'))) || ips[0];
+    return `http://${wahl}:${d.port}${pfad}`;
   }
 
   // --- Was hinter einer Kachel steckt -----------------------------------------------------
@@ -4509,7 +4539,7 @@
     // Dadurch laesst sich pruefen, dass das Ausgefallene oben steht und dass die Zahl in der
     // Ueberschrift zur Liste darunter passt -- ohne Home Assistant und ohne Bildschirm.
     statusMonitore, statusProbleme, statusRaster, statusAnsicht, statusEntitaeten, STATUS_ZUSTAENDE,
-    statusEinstellungen, STATUS_SPALTEN_MAX,
+    statusEinstellungen, STATUS_SPALTEN_MAX, einrichtungsAdresse,
     // Was hinter einer Kachel steckt. `statusBalken` ist eine reine Funktion, weil sich sonst
     // nur durch einen echten Ausfall pruefen laesst, ob ein kurzer darin sichtbar bleibt.
     statusBalken, statusEreignisse, statusDetail, STATUS_BALKEN_FELDER,

@@ -6,6 +6,7 @@ const austausch = require('./dashboard-austausch');
 // Das Render-Modul kennt die Kartenarten. Es laesst sich in Node laden (dafuer wurde es
 // seinerzeit vom Fenster geloest) -- so gibt es die Liste nur EINMAL, statt sie hier ein
 // zweites Mal zu pflegen und beim naechsten neuen Kartentyp zu vergessen.
+const dgram = require('dgram');
 const { CARD_TYPES, statusEinstellungen } = require('../renderer/shared/dashboard-render.js');
 const { HaLive } = require('./ha-live');
 const { TorBeobachter } = require('../control/torzeiten');
@@ -125,6 +126,40 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
 
   app.use('/setup', express.static(path.join(__dirname, '..', 'renderer', 'setup')));
   app.use('/shared', express.static(path.join(__dirname, '..', 'renderer', 'shared')));
+
+  /**
+   * Unter welcher Adresse dieses Panel von einem anderen Geraet aus zu erreichen ist.
+   *
+   * Die Liste aus getLocalIps() genuegt dafuer nicht: Auf dem Surface steht ein virtueller
+   * Adapter (192.168.56.1) VOR dem WLAN, und ein QR-Code mit dieser Adresse fuehrt nirgendwohin.
+   * Gefragt wird deshalb das Betriebssystem selbst: Ein UDP-Sockel, der auf Home Assistant
+   * "verbunden" wird, bekommt genau die eigene Adresse zugewiesen, ueber die es dorthin geht --
+   * gesendet wird dabei nichts.
+   */
+  app.get('/api/adresse', (req, res) => {
+    const fertig = (ip) => res.json({ ok: !!ip, basis: ip ? `http://${ip}:${port}` : '', ips: getLocalIps(), port });
+    let ziel = '';
+    try { ziel = new URL(String(store.get('haUrl') || '')).hostname; } catch (e) { /* nicht eingerichtet */ }
+    if (!ziel) return fertig('');
+    const sockel = dgram.createSocket('udp4');
+    let erledigt = false;
+    const ende = (ip) => {
+      if (erledigt) return;
+      erledigt = true;
+      try { sockel.close(); } catch (e) { /* schon zu */ }
+      fertig(ip);
+    };
+    sockel.on('error', () => ende(''));
+    const warten = setTimeout(() => ende(''), 2000);
+    if (warten.unref) warten.unref();
+    try {
+      sockel.connect(9, ziel, () => {
+        let ip = '';
+        try { ip = sockel.address().address; } catch (e) { /* dann eben keine */ }
+        ende(/^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && ip !== '0.0.0.0' ? ip : '');
+      });
+    } catch (e) { ende(''); }
+  });
 
   app.get('/api/status', (req, res) => {
     res.json({

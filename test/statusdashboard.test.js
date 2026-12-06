@@ -508,7 +508,7 @@ test('statusEinstellungen laesst nur durch, was die Seite versteht', () => {
     ausgeblendet: ['sensor.nas_status'],
     namen: { 'sensor.router_status': 'Fritzbox' },
     antwortzeit: false, verfuegbarkeit: true,
-    spalten: 0, sortierung: 'zustand', kacheln: 'stoerungen'
+    spalten: 0, sortierung: 'zustand', kacheln: 'stoerungen', einrichtenKnopf: true
   });
   // Zweimal hindurch aendert nichts -- Server, Anzeige und Export rufen sie alle.
   assert.deepStrictEqual(R.statusEinstellungen(e), e);

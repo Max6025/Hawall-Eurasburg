@@ -500,4 +500,10 @@ body.anlass-weihnachten .st-leer {
   background: var(--st-papier); color: var(--st-tinte); border-radius: 22px; border: 0.35vh solid #fff;
 }
 body.anlass-weihnachten .st-leer-text { color: var(--st-tinte-leise); }
+/* Der Knopf zur Einrichtung: deckend wie alles andere auf dieser Seite. */
+body.anlass-weihnachten .st-einrichten {
+  background: var(--st-papier); color: var(--st-tinte); border: 0.3vh solid #fff;
+  box-shadow: 0 0.3vh 0.9vh rgba(8, 12, 40, 0.28);
+}
+body.anlass-weihnachten .st-einrichten:active { background: #f1e8d6; }
 

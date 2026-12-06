@@ -40,6 +40,7 @@ async function init() {
   $('verfuegbarkeit').checked = einst.verfuegbarkeit;
   $('sortierung').value = einst.sortierung;
   $('kacheln').value = einst.kacheln;
+  $('einrichtenKnopf').checked = einst.einrichtenKnopf;
 
   // Die Dienste kommen aus Home Assistant. Klappt das nicht, bleiben die uebrigen
   // Einstellungen trotzdem bedienbar -- und was ausgeblendet war, bleibt ausgeblendet.
@@ -131,7 +132,8 @@ $('saveBtn').addEventListener('click', async () => {
     verfuegbarkeit: $('verfuegbarkeit').checked,
     spalten: Number($('spalten').value),
     sortierung: $('sortierung').value,
-    kacheln: $('kacheln').value
+    kacheln: $('kacheln').value,
+    einrichtenKnopf: $('einrichtenKnopf').checked
   });
   try {
     const r = await fetch(`/api/dashboards/${encodeURIComponent(DASHBOARD_ID)}`, {

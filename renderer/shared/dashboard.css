@@ -1279,6 +1279,57 @@ body.light-theme .st, body.light-theme .std {
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st-trenn { margin: 0 0.6cqmin; opacity: 0.5; }
 
+/* --- Der Knopf zur Einrichtung ---------------------------------------------------------
+   Unten rechts, schmal: Er nimmt den Kacheln eine Fingerbreite Hoehe und sonst nichts. Gross
+   genug fuer einen Finger (44 px Mindesthoehe), leise genug, dass er nicht mit dem Urteil
+   oben um Aufmerksamkeit streitet. */
+.st-fuss { flex: 0 0 auto; display: flex; justify-content: flex-end; }
+.st-einrichten {
+  display: inline-flex; align-items: center; gap: 1vh;
+  min-height: 44px; height: 5vh; padding: 0 2vh; border-radius: 999px;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--card-border);
+  font: inherit; font-size: 1.9vh; font-weight: 600; cursor: pointer;
+  transition: background 120ms ease;
+}
+.st-einrichten:active { background: color-mix(in srgb, var(--text) 14%, var(--panel2)); }
+.st-einrichten svg { width: 2.6vh; height: 2.6vh; flex: 0 0 auto; }
+
+/* --- Das Fenster mit dem QR-Code -------------------------------------------------------
+   IMMER weiss mit schwarzem Code, in jedem Design und bei Tag wie bei Nacht: Ein Code in
+   Designfarben (hell auf dunkel, rot auf gruen) ist einer, den ein Teil der Handys nicht
+   liest. Deshalb stehen hier feste Farben und keine Variablen.
+   Unter dem Bildschirmschoner (9990), ueber dem Detailfenster (9980). */
+.qr-huelle {
+  position: fixed; inset: 0; z-index: 9985;
+  background: color-mix(in srgb, #000 70%, transparent);
+  display: flex; align-items: center; justify-content: center;
+  animation: dt-auf 180ms ease-out both;
+}
+.qr-huelle[hidden] { display: none; }
+.qr-fenster {
+  position: relative; box-sizing: border-box;
+  width: min(92vw, 88vh); max-height: 94vh; padding: 3vh 3vh 2.6vh;
+  background: #ffffff; color: #14161c; border-radius: 28px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  display: flex; flex-direction: column; align-items: center; gap: 1.4vh; text-align: center;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+.qr-titel { font-size: 3.4vh; font-weight: 700; padding: 0 7vh; }
+/* So gross wie moeglich: Aus zwei Metern scannt man ein Feld von drei Millimetern, nicht
+   eines von einem. Die Hoehe begrenzt -- Titel, Adresse und Hinweis muessen daneben passen. */
+.qr-code { width: min(100%, 62vh); aspect-ratio: 1; }
+.qr-code[hidden] { display: none; }
+.qr-code svg { width: 100%; height: 100%; display: block; }
+.qr-adresse { font-size: 2vh; font-weight: 600; overflow-wrap: anywhere; color: #14161c;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
+.qr-hinweis { font-size: 1.7vh; color: #4a5060; line-height: 1.4; max-width: 46ch; }
+.qr-zu {
+  position: absolute; top: 1.6vh; right: 1.6vh;
+  width: 6vh; height: 6vh; min-width: 44px; min-height: 44px;
+  border-radius: 999px; border: 1px solid #d0d4dc; background: #f1f3f6; color: #14161c;
+  font-size: 2.4vh; line-height: 1; cursor: pointer;
+}
+
 /* Gar keine Monitore gefunden ist NICHT "alles in Ordnung" -- und sieht deshalb auch nicht so
    aus. Ein gruener Haken ueber einer leeren Flaeche sagt "geprueft", und geprueft wurde nichts. */
 .st-leer { flex: 1; display: flex; flex-direction: column; justify-content: center;

@@ -72,6 +72,18 @@
       <div class="unterleiste" id="unterleiste"></div>
       <!-- Das Detailfenster. Liegt UNTER dem Bildschirmschoner (9980 gegen 9990): Legt der
            sich hin, deckt er es ab, und beim Aufwachen ist es ohnehin geschlossen. -->
+      <!-- Der QR-Code zur Einrichtung (Knopf unten auf der Statusseite). Wie das Detailfenster
+           unter dem Bildschirmschoner; immer weiss mit schwarzem Code, egal welches Design
+           gilt -- ein Code in Designfarben ist einer, den manche Handys nicht lesen. -->
+      <div class="qr-huelle" id="qrHuelle" hidden>
+        <div class="qr-fenster" role="dialog" aria-modal="true" aria-labelledby="qrTitel">
+          <button class="qr-zu" id="qrZu" aria-label="Schließen">✕</button>
+          <div class="qr-titel" id="qrTitel">Am Handy einrichten</div>
+          <div class="qr-code" id="qrCode"></div>
+          <div class="qr-adresse" id="qrAdresse"></div>
+          <div class="qr-hinweis">Kamera des Handys auf den Code halten. Das Handy muss im selben WLAN sein wie das Panel.</div>
+        </div>
+      </div>
       <div class="dt-huelle" id="detailHuelle" hidden>
         <div class="dt-fenster" id="detailFenster" role="dialog" aria-modal="true">
           <button class="dt-zu" id="detailZuKnopf" aria-label="Schließen">✕</button>
@@ -142,6 +154,7 @@
   </div>
 
 <script src="shared/dashboard-render.js"></script>
+<script src="shared/qr.js"></script>
 <script src="shared/angleichen.js"></script>
 <script src="shared/akku.js"></script>
 <script src="shared/markdown.js"></script>
@@ -338,6 +351,60 @@ function statusEinstellungenJetzt() {
   return (d && d.statusEinstellungen) || null;
 }
 
+// --- Der QR-Code zur Einrichtung ------------------------------------------------------------
+//
+// Gewuenscht am 2026-12-06: ein Knopf auf der Statusseite, der gross einen QR-Code zeigt --
+// gescannt landet man auf der Einrichtungsseite dieses Dashboards, ohne eine Adresse abzutippen.
+//
+// Die Adresse kommt vom Server (/api/adresse), nicht aus der Liste der Netzwerkadressen: Dort
+// steht auf dem Surface ein virtueller Adapter vorn, und der Code fuehrte ins Leere. In der
+// Live-Ansicht im Browser ist es einfacher -- dort gilt die Adresse, unter der man gerade ist.
+let qrUhr = null;
+const QR_OFFEN_MS = 2 * 60 * 1000;
+
+async function einrichtenFensterOeffnen(pfad) {
+  const h = $('qrHuelle');
+  if (!h) return;
+  let adresse = '';
+  if (!IM_PANEL && /^https?:$/.test(location.protocol)) {
+    adresse = location.origin + pfad;
+  } else {
+    try {
+      const d = await (await fetch(`${API}/api/adresse`)).json();
+      adresse = DashboardRender.einrichtungsAdresse({
+        basis: d.basis, ips: d.ips, port: d.port, haUrl: config && config.haUrl, pfad
+      });
+    } catch (e) { /* unten steht dann, dass es keine Adresse gibt */ }
+  }
+  const bild = adresse ? QrModul.svg(adresse) : '';
+  $('qrCode').innerHTML = bild;
+  $('qrCode').hidden = !bild;
+  // Die Adresse steht zusaetzlich als Text da: Wer kein Handy zur Hand hat, tippt sie am
+  // Rechner ein -- und wer scannt, sieht, wohin es geht.
+  $('qrAdresse').textContent = adresse
+    || 'Die Adresse des Panels im Netz ließ sich nicht ermitteln – steht die Verbindung zu Home Assistant?';
+  h.hidden = false;
+  // Von selbst wieder zu: Ein Fenster, das stehen bleibt, verdeckt die Seite, deretwegen die
+  // Wand hier haengt.
+  clearTimeout(qrUhr);
+  qrUhr = setTimeout(einrichtenFensterSchliessen, QR_OFFEN_MS);
+}
+
+function einrichtenFensterSchliessen() {
+  clearTimeout(qrUhr);
+  qrUhr = null;
+  const h = $('qrHuelle');
+  if (h) h.hidden = true;
+}
+
+(function qrFensterVerdrahten() {
+  const h = $('qrHuelle');
+  if (!h) return;
+  $('qrZu').addEventListener('click', einrichtenFensterSchliessen);
+  // Daneben getippt schliesst -- der Code selbst und der Text darunter nicht.
+  h.addEventListener('click', (e) => { if (e.target === h) einrichtenFensterSchliessen(); });
+})();
+
 async function renderStatusView() {
   const el = $('statusView');
   if (!el) return;
@@ -346,8 +413,14 @@ async function renderStatusView() {
   const kasten = el.getBoundingClientRect();
   el.innerHTML = DashboardRender.statusAnsicht(statesById, {
     seitenverhaeltnis: kasten.height > 0 ? kasten.width / kasten.height : 0,
-    einstellungen: statusEinstellungenJetzt()
+    einstellungen: statusEinstellungenJetzt(),
+    einrichten: true
   });
+  const knopf = el.querySelector('.st-einrichten');
+  if (knopf) {
+    knopf.addEventListener('click', () => einrichtenFensterOeffnen(
+      '/setup/status-editor.html?dashboard=' + encodeURIComponent(currentDashboardId)));
+  }
   // Dieselbe Rolle wie `kartenEntitaeten()` bei den Karten: Ohne das traegt der Filter der
   // Live-Verbindung noch das vorher gezeigte Dashboard.
   // Die Kacheln sind anklickbar. Verdrahtet wird NACH dem Zeichnen und direkt am Element:
