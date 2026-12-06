@@ -70,6 +70,23 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Die Statusseite zeigt auf Knopfdruck einen QR-Code zur Einrichtung (seit 1.0.58).**
+  Gewünscht am 2026-12-06. Knopf unten rechts (`.st-einrichten`, abschaltbar über
+  `einrichtenKnopf`), Fenster `#qrHuelle`, Code aus `renderer/shared/qr.js` — selbst
+  geschrieben, ohne Bibliothek und ohne Netz (Byte-Modus, Stufe M, Versionen 1–10 = 213 Bytes).
+  Beim Bauen mit zbar UND OpenCV an 25 Texten über alle Versionen zurückgelesen; „Hallo Welt“
+  ist Feld für Feld gleich mit `qrencode -l M -8`. Wer an qr.js etwas ändert, liest wieder
+  zurück (`zbarimg`), der Testlauf allein kann keinen Code lesen. Was man wissen muss:
+  - *Die Adresse kommt von `GET /api/adresse`*, nicht aus `getLocalIps()`: Dort steht auf dem
+    Surface `192.168.56.1` (virtueller Adapter) VOR dem WLAN. Der Server „verbindet“ einen
+    UDP-Sockel auf Home Assistant und liest die eigene Adresse ab — gesendet wird nichts.
+  - *Das Fenster ist immer weiß mit schwarzem Code*, feste Farben statt Variablen; kein
+    Anlass-Design darf es umfärben.
+  - *Per Bluetooth geht das nicht* (auch gewünscht): Ein Handy öffnet keine Adresse, weil ein
+    gekoppeltes Gerät sie ihm schickt — Windows kann nur eine Datei anbieten, die man annehmen
+    und antippen muss, ein iPhone nimmt sie gar nicht. Der gangbare „Knopf drücken, Seite geht
+    am Handy auf“-Weg wäre eine Benachrichtigung über die Home-Assistant-App.
+
 - **Die Statusseite hat seit 1.0.57 Einstellungen — und ein eigenes Aussehen im Festdesign.**
   Gemeldet am 2026-12-06: „Die Statusseite mit dem aktuellen Design kann man fast nicht
   erkennen. Plus mir fehlen Einstellungen.“ Drei Ursachen, drei Stellen:
@@ -1813,7 +1830,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-755 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+763 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
