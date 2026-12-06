@@ -70,6 +70,27 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Die Statusseite hat seit 1.0.57 Einstellungen — und ein eigenes Aussehen im Festdesign.**
+  Gemeldet am 2026-12-06: „Die Statusseite mit dem aktuellen Design kann man fast nicht
+  erkennen. Plus mir fehlen Einstellungen.“ Drei Ursachen, drei Stellen:
+  - *Festdesign:* Die Seite hatte von Weihnachten nur den Hintergrund geerbt; ihre Flächen
+    blieben Glas (`--panel2`) mit heller Schrift, bei Tag vor hellblauem Himmel. Jede neue
+    VOLLFLÄCHE (Status, Tracker) braucht im Anlass-CSS eigene deckende Regeln — die Karten
+    bekommen ihre über `.card`, eine Ansicht ohne `.card` bekommt nichts. Jetzt in
+    `anlass.css`: helle „Anhänger“ mit dunkler Schrift, Kopf farbig, Ausgefallenes ganz rot.
+  - *Schrift:* Der Name war `19cqmin`, einzeilig — bei 38 Diensten 8 px und „H…“. Jetzt zwei
+    Zeilen bei `31cqmin`. Und `padding: 0 4cqmin` auf `.st-kachel` waren 34 px je Seite:
+    **Auf dem Element, das selbst `container-type` trägt, zählen cq-Einheiten gegen den
+    nächsten Behälter darüber, also meist gegen das Fenster.** Abstände dort in `vh`.
+  - *Einstellungen:* `statusEinstellungen` am Dashboard (ausgeblendete Dienste als SPERRliste,
+    eigene Namen, Antwortzeit/Verfügbarkeit, Spalten, Reihenfolge, nur Störungen als Kacheln).
+    `DashboardRender.statusEinstellungen()` ist die EINE Prüfung für Anzeige, Server, Export
+    und die Einrichtungsseite `setup/status-editor.html`. Sie reisen in `GET /api/dashboards`
+    mit (die Anzeige holt nur die Liste). `statusMonitore(z, null)` heißt „alle, mit HA-Namen“
+    — so fragt die Einrichtung. Die Sammel-Entität nennt Störungen beim HA-Namen; deshalb
+    trägt jeder Monitor `haName` neben `name`, sonst stünde ein ausgeblendeter Dienst weiter
+    als Störung da.
+
 - **Windows-Update ist auf dem Panel abgeschaltet (seit 2026-12-05, auf Wunsch).** Gesetzt mit
   `werkzeuge/windows-updates-aus.ps1` (liegt auch im Benutzerordner des Panels): Richtlinien
   unter `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` (kein automatisches Laden,
@@ -1792,7 +1813,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-744 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+755 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
