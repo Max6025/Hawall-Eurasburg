@@ -7,6 +7,35 @@
 <link rel="icon" href="/shared/marke.png">
 <link rel="stylesheet" href="/shared/nav.css">
 <link rel="stylesheet" href="style.css">
+<style>
+  /* --- Ankuendigungen: die drei Stufen und die Liste der Text-Helfer ---------------------- */
+  .stufen { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
+  .stufe { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 0.8rem; border-radius: 12px;
+    background: var(--bg); border: 1px solid var(--card-border); border-left: 5px solid var(--sf, #7fb2ff); }
+  .stufe svg { width: 1.9rem; height: 1.9rem; flex-shrink: 0; color: var(--sf, #7fb2ff); }
+  .stufe-text { flex: 1; min-width: 0; }
+  .stufe-text b { display: block; font-size: 0.95rem; }
+  .stufe-text span { display: block; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+  .stufe button { margin: 0; padding: 0.5rem 0.8rem; font-size: 0.8rem; white-space: nowrap; flex-shrink: 0;
+    background: var(--surface2); border: 1px solid var(--card-border); color: var(--text); }
+  .notify-liste { display: grid; gap: 0.6rem; margin-top: 0.4rem; }
+  .notify-zeile { padding: 0.7rem; border-radius: 12px; background: var(--bg);
+    border: 1px solid var(--card-border); border-left: 5px solid var(--sf, #7fb2ff); }
+  .notify-felder { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+  .notify-felder select, .notify-felder input[type="text"] { margin: 0; }
+  .notify-felder .nz-entity { flex: 2 1 220px; }
+  .notify-felder .nz-stufe { flex: 1 1 130px; }
+  .notify-felder .nz-titel { flex: 1 1 150px; }
+  .notify-felder .nz-weg { margin: 0; flex: 0 0 auto; padding: 0.55rem 0.85rem; background: #5a2226; color: #ffb4b4; }
+  .nz-stand { font-size: 0.8rem; margin-top: 0.5rem; color: var(--muted); overflow-wrap: anywhere; }
+  .nz-stand.an { color: #7fd68a; }
+  .nz-stand code { font-size: 0.78rem; }
+  .notify-leer { font-size: 0.85rem; color: var(--muted); padding: 0.3rem 0; }
+  @media (max-width: 760px) {
+    .stufe { flex-wrap: wrap; }
+    .stufe button { flex: 1 1 100%; min-height: 44px; }
+  }
+</style>
 </head>
 <body>
   <nav class="hawall-nav">
@@ -104,35 +133,44 @@
 
     <details class="einstellungsblock">
       <summary>
-        <span class="eb-titel">Ankündigungs-Box</span>
-        <span class="eb-unter">Text aus Home Assistant gross einblenden</span>
+        <span class="eb-titel">Ankündigungen</span>
+        <span class="eb-unter">Texte aus Home Assistant – als Information, Wichtig oder Störung</span>
       </summary>
       <div class="eb-inhalt">
-    <p class="note">Wähle eine <code>input_text</code>-Entität. Steht dort ein Text drin,
-      wird der Bildschirm abgedunkelt und der Text in einer Box angezeigt (mit kurzer
-      Zeichen-Animation). Ist der Text leer oder "unknown", verschwindet die Box wieder.</p>
-    <label>input_text-Entität</label>
-    <select id="notifyEntity"><option value="">Keine Ankündigungs-Box</option></select>
-    <div id="notifyVorschau" class="result" style="margin-top:0.6rem;"></div>
-    <label>Überschrift der Box</label>
-    <input type="text" id="notifyTitel" maxlength="40" placeholder="Ankündigung">
-    <p class="hint-text">Steht klein über dem Text. Ohne sie steht dort ein Satz ohne Absender,
-      und man rätselt, ob das Gerät kaputt ist.</p>
+    <p class="note">Ankündigungen kommen <strong>ausschließlich aus Home Assistant</strong>: Steht in
+      einem Text-Helfer (<code>input_text</code>) etwas drin, erscheint es auf der Wand; ist das
+      Feld leer, geht die Ankündigung wieder. Jeder Text-Helfer bekommt eine <strong>Stufe</strong>
+      – sie bestimmt, wie die Ankündigung aussieht und was sie tut.</p>
+
+    <div class="stufen" id="notifyStufen"></div>
+
+    <label style="margin-top:1.4rem;">Zugeordnete Text-Helfer</label>
+    <div class="notify-liste" id="notifyListe"></div>
+    <button type="button" id="notifyDazu" style="margin-top:0.7rem; background:var(--surface2); border:1px solid var(--card-border); color:var(--text);">+ Text-Helfer zuordnen</button>
+    <p class="hint-text">Die Überschrift ist freiwillig – ohne sie steht dort der Name der Stufe.
+      Unter jeder Zeile steht, was der Helfer gerade enthält und ob das als Ankündigung zählt.</p>
+
     <label>Sekunden im Vollbild, bevor sie nach unten wandert</label>
     <input type="number" id="notifySekunden" min="0" max="600" step="5" value="20" style="max-width:140px;">
-    <p class="hint-text">Die Ankündigung erscheint zuerst bildschirmfüllend – eine Nachricht,
-      die man übersehen kann, ist keine. Danach wandert sie in die untere Leiste und bleibt
-      dort als eine Zeile stehen, solange die Entität Text enthält; die Karte dort (meist die
-      Uhr) weicht so lange. Antippen holt den ganzen Text zurück.
-      <strong>0 heißt: bleibt bildschirmfüllend.</strong></p>
-    <p class="hint-text"><strong>Der Text versteht Markdown</strong> – genau wie der
-      Ankunftsschirm: <code>**fett**</code>, <code>_kursiv_</code>, <code>- Aufzählung</code>,
-      <code># Überschrift</code>. HTML wird angezeigt, nicht ausgeführt.</p>
-    <p class="hint-text">Die Box bleibt stehen, solange dort Text steht. Sie verschwindet erst,
-      wenn das Feld leer ist – oder einen der üblichen Platzhalter enthält
-      (<code>unknown</code>, <code>unavailable</code>, <code>keine</code>, <code>-</code>).
-      Tippfehler wie <code>unknow</code> zählen ebenfalls als leer, sonst stünde das Wort
-      bildschirmfüllend an der Wand.</p>
+    <p class="hint-text">Eine Ankündigung erscheint zuerst bildschirmfüllend, der Text so groß, wie
+      er hineinpasst. Danach wandert sie in die untere Leiste und bleibt dort als eine Zeile
+      stehen, solange der Helfer Text enthält; die Karte dort (meist die Uhr) weicht so lange.
+      Antippen im Vollbild heißt „gelesen“, Antippen der Zeile holt den ganzen Text zurück.
+      <strong>0 heißt: bleibt groß, bis jemand tippt.</strong></p>
+
+    <label class="haken-zeile"><input type="checkbox" id="notifyTon" style="width:auto; margin-right:0.5rem;">Warnton, wenn eine Störung erscheint</label>
+    <label class="haken-zeile"><input type="checkbox" id="notifyTonNachts" style="width:auto; margin-right:0.5rem;">Den Warnton auch nachts spielen, wenn das Panel abgeschaltet ist</label>
+    <p class="hint-text">Der Ton kommt einmal beim Erscheinen – nicht beim Verschwinden und nicht in
+      Schleife. Es ist dasselbe Motiv wie bei der kritischen Akkuwarnung.</p>
+
+    <p class="hint-text"><strong>Der Text versteht Markdown</strong>: <code>**fett**</code>,
+      <code>_kursiv_</code>, <code>- Aufzählung</code>, <code># Überschrift</code>. HTML wird
+      angezeigt, nicht ausgeführt. Ein kurzer Satz steht mittig wie ein Plakat, ein längerer
+      Text linksbündig und entsprechend kleiner. Ein <code>input_text</code> fasst in Home
+      Assistant höchstens 255 Zeichen.</p>
+    <p class="hint-text">Als leer gelten auch die üblichen Platzhalter (<code>unknown</code>,
+      <code>unavailable</code>, <code>keine</code>, <code>-</code>) – und der Tippfehler
+      <code>unknow</code>, sonst stünde das Wort bildschirmfüllend an der Wand.</p>
       </div>
     </details>
 
@@ -324,6 +362,7 @@
      Anzeige, sonst sagt sie etwas anderes voraus, als spaeter passiert. -->
 <script src="/shared/dashboard-render.js"></script>
 <script src="/shared/anlass.js"></script>
+<script src="/shared/ankuendigung.js"></script>
 <script src="theme.js"></script>
 </body>
 </html>

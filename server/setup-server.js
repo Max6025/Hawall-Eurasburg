@@ -7,6 +7,7 @@ const austausch = require('./dashboard-austausch');
 // seinerzeit vom Fenster geloest) -- so gibt es die Liste nur EINMAL, statt sie hier ein
 // zweites Mal zu pflegen und beim naechsten neuen Kartentyp zu vergessen.
 const dgram = require('dgram');
+const Ankuendigung = require('../renderer/shared/ankuendigung.js');
 const { CARD_TYPES, statusEinstellungen } = require('../renderer/shared/dashboard-render.js');
 const { HaLive } = require('./ha-live');
 const { TorBeobachter } = require('../control/torzeiten');
@@ -317,6 +318,18 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     res.json({ ok: true, anzeigen: anzeigeHoerer.size });
   });
 
+  // Eine Probe-Ankuendigung: zeigt 20 Sekunden lang, wie eine Stufe auf dieser Wand aussieht
+  // und klingt. Sie geht NUR an die Anzeige -- nichts davon landet in Home Assistant, und
+  // verschicken laesst sich auf diesem Weg nichts: Den Text legt die Anzeige selbst fest.
+  app.post('/api/anzeige/ankuendigung-probe', (req, res) => {
+    const stufe = Ankuendigung.STUFEN[req.body && req.body.stufe] ? req.body.stufe : 'info';
+    const zeile = 'data: ' + JSON.stringify({ befehl: 'ankuendigung-probe', stufe }) + '\n\n';
+    for (const h of anzeigeHoerer) {
+      try { h.write(zeile); } catch (e) { anzeigeHoerer.delete(h); }
+    }
+    res.json({ ok: true, stufe, anzeigen: anzeigeHoerer.size });
+  });
+
   // Derselbe Weg fuer den Weihnachtston: Der Schlitten fliegt einmal vorbei, mit Schellen.
   app.post('/api/anzeige/anlass-ton', (req, res) => {
     // Welcher Auftritt -- nur die, die einen Klang haben; alles andere wird zur Figur.
@@ -431,6 +444,15 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
       sunEntity: store.get('sunEntity') || '',
       notifyEntity: store.get('notifyEntity') || '',
       notifyTitel: store.get('notifyTitel') || 'Ankündigung',
+      // Seit 1.0.59 mehrere Text-Helfer, jeder mit einer Stufe. Wer noch die EINE Entitaet von
+      // vorher gespeichert hat, bekommt sie hier als Information heraus -- `liste()` macht
+      // beides zu demselben, und Anzeige wie Einstellungsseite lesen nur noch dieses Feld.
+      ankuendigungen: Ankuendigung.liste({
+        ankuendigungen: store.get('ankuendigungen'),
+        notifyEntity: store.get('notifyEntity'), notifyTitel: store.get('notifyTitel')
+      }),
+      notifyTon: store.get('notifyTon') !== false,
+      notifyTonNachts: store.get('notifyTonNachts') === true,
       // Wie lange die Ankuendigung gross bleibt, bevor sie in die Leiste wandert.
       // 0 heisst ausdruecklich: bleibt gross.
       notifySekunden: store.get('notifySekunden') === undefined ? 20 : store.get('notifySekunden'),
@@ -489,7 +511,7 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     const {
       haUrl, token, title, entities, layout, sunEntity,
       notifyEntity, batteryThreshold, batterySound, batteryVolume, nightModeEnabled, nightStart, nightEnd, nightModeForceOn,
-      notifyTitel, notifySekunden, systemWachhalten,
+      notifyTitel, notifySekunden, systemWachhalten, ankuendigungen, notifyTon, notifyTonNachts,
       wartungsmelderUrl, wartungsmelderSchluessel,
       debugModus,
       hintergrundBewegung, rueckkehrSekunden, desktopHintergrund, anlassDesign, anlassTon, anlassLautstaerke,
@@ -509,6 +531,14 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     if (sunEntity !== undefined) store.set('sunEntity', sunEntity);
     if (notifyEntity !== undefined) store.set('notifyEntity', notifyEntity);
     if (notifyTitel !== undefined) store.set('notifyTitel', String(notifyTitel || '').slice(0, 40));
+    // Durch dieselbe Pruefung wie auf der Wand: Gespeichert wird nur, was sie versteht. Eine
+    // LEERE Liste wird als leere Liste gespeichert -- sonst kaeme die alte Einzel-Entitaet
+    // ueber die Uebernahme wieder zurueck, nachdem man sie entfernt hat.
+    if (ankuendigungen !== undefined) {
+      store.set('ankuendigungen', Ankuendigung.liste({ ankuendigungen: Array.isArray(ankuendigungen) ? ankuendigungen : [] }));
+    }
+    if (notifyTon !== undefined) store.set('notifyTon', !!notifyTon);
+    if (notifyTonNachts !== undefined) store.set('notifyTonNachts', !!notifyTonNachts);
     if (notifySekunden !== undefined) store.set('notifySekunden', Math.max(0, Math.min(600, parseInt(notifySekunden, 10) || 0)));
     if (batteryThreshold !== undefined) {
       // Unter zwanzig Prozent bleibt keine Reserve mehr, um in Ruhe zu reagieren -- und ein

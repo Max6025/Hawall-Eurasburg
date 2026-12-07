@@ -16,46 +16,10 @@ async function load() {
       sunSelect.appendChild(opt);
     });
   }
-  const notifySelect = $('notifyEntity');
-  if (textEntitiesRes.ok) {
-    textEntitiesRes.entities.forEach(e => {
-      const opt = document.createElement('option');
-      opt.value = e.entity_id;
-      opt.textContent = e.name;
-      if (e.entity_id === configRes.notifyEntity) opt.selected = true;
-      notifySelect.appendChild(opt);
-    });
-  }
-  // Zeigen, was in der gewaehlten Entitaet gerade WIRKLICH steht.
-  //
-  // Ohne diese Zeile sucht man den Fehler an der falschen Stelle: Auf dem Geraet stand
-  // "unknow" (ohne das letzte n) in der konfigurierten Entitaet, und es gab daneben eine
-  // zweite, richtig geschriebene. Welche gewaehlt ist und was drinsteht, sah man nirgends.
-  async function notifyVorschau() {
-    const el = $('notifyVorschau');
-    const id = $('notifyEntity').value;
-    if (!el) return;
-    if (!id) { el.className = 'result'; el.textContent = 'Keine Entität gewählt – die Box erscheint nie.'; return; }
-    try {
-      const st = await (await fetch('/api/ha/states')).json();
-      const e = (st.states || []).find(x => x.entity_id === id);
-      if (!e) { el.className = 'result err'; el.textContent = 'Diese Entität meldet Home Assistant gerade nicht.'; return; }
-      const zeigt = window.DashboardRender
-        ? DashboardRender.ankuendigungsText(e.state)
-        : String(e.state || '').trim();
-      el.className = 'result ok';
-      el.innerHTML = `Steht gerade drin: <code>${(e.state === '' ? '(leer)' : e.state)}</code><br>`
-        + (zeigt ? 'Die Box <strong>wird angezeigt</strong>.' : 'Die Box <strong>bleibt weg</strong> – das gilt als leer.');
-    } catch (err) {
-      el.className = 'result err';
-      el.textContent = 'Zustand nicht lesbar: ' + (err.message || err);
-    }
-  }
-  $('notifyEntity').addEventListener('change', notifyVorschau);
-  notifyVorschau();
-
-  $('notifyTitel').value = configRes.notifyTitel || '';
+  ankuendigungenEinrichten(configRes, textEntitiesRes.ok ? textEntitiesRes.entities : []);
   $('notifySekunden').value = configRes.notifySekunden === undefined ? 20 : configRes.notifySekunden;
+  $('notifyTon').checked = configRes.notifyTon !== false;
+  $('notifyTonNachts').checked = !!configRes.notifyTonNachts;
   $('batteryThreshold').value = configRes.batteryThreshold || 20;
   $('batterySound').checked = configRes.batterySound !== false;
   $('batteryVolume').checked = configRes.batteryVolume !== false;
@@ -203,9 +167,10 @@ function alleFelder() {
     anlassLautstaerke: zahl('anlassLautstaerke', 30),
     rueckkehrSekunden: zahl('rueckkehrSekunden', 90),
     sunEntity: $('sunEntity').value,
-    notifyEntity: $('notifyEntity').value,
-    notifyTitel: $('notifyTitel').value,
+    ankuendigungen: ankuendigungenLesen(),
     notifySekunden: zahl('notifySekunden', 20),
+    notifyTon: $('notifyTon').checked,
+    notifyTonNachts: $('notifyTonNachts').checked,
     batteryThreshold: zahl('batteryThreshold', 20),
     batterySound: $('batterySound').checked,
     batteryVolume: $('batteryVolume').checked,
@@ -433,3 +398,132 @@ if (wmPruefen) {
     }
   });
 })();
+
+// --- Ankuendigungen: Text-Helfer den Stufen zuordnen ---------------------------------------
+//
+// Seit 1.0.59 mehrere Text-Helfer, jeder mit einer Stufe (Information, Wichtig, Stoerung).
+// Die Stufen und ihre Beschreibung kommen aus shared/ankuendigung.js -- derselben Datei, nach
+// der die Wand entscheidet. Eine zweite Aufzaehlung hier wuerde irgendwann etwas anderes
+// versprechen, als dort passiert.
+const STUFEN_FARBE = { info: '#7fb2ff', wichtig: '#f6c85a', stoerung: '#ff7a66' };
+let ankuendigungsHelfer = [];      // alle input_text aus Home Assistant: { entity_id, name, zustand }
+
+function ankuendigungenEinrichten(config, helfer) {
+  ankuendigungsHelfer = helfer || [];
+  const A = window.AnkuendigungModul;
+  const stufen = document.getElementById('notifyStufen');
+  const liste = document.getElementById('notifyListe');
+  if (!A || !stufen || !liste) return;
+
+  // Die drei Stufen erklaeren -- und jede laesst sich auf der Wand ausprobieren.
+  stufen.innerHTML = A.REIHENFOLGE.map(k => `
+    <div class="stufe" style="--sf:${STUFEN_FARBE[k]}">
+      ${A.ZEICHEN[k]}
+      <div class="stufe-text"><b>${A.STUFEN[k].name}</b><span>${A.STUFEN[k].kurz}</span></div>
+      <button type="button" class="stufe-probe" data-stufe="${k}">Auf der Wand ausprobieren</button>
+    </div>`).join('') + '<div class="result" id="notifyProbeErgebnis"></div>';
+  stufen.querySelectorAll('.stufe-probe').forEach(b => b.addEventListener('click', async () => {
+    const ziel = document.getElementById('notifyProbeErgebnis');
+    ziel.className = 'result';
+    ziel.textContent = 'Wird gezeigt …';
+    try {
+      const r = await fetch('/api/anzeige/ankuendigung-probe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stufe: b.dataset.stufe })
+      }).then(x => x.json());
+      if (!r.anzeigen) {
+        ziel.className = 'result err';
+        ziel.textContent = 'Keine Anzeige verbunden. Läuft das Wall Display gerade?';
+      } else {
+        ziel.className = 'result ok';
+        ziel.textContent = b.dataset.stufe === 'info'
+          ? 'Läuft 20 Sekunden lang. Liegt der Bildschirmschoner, erscheint eine Information erst nach dem Antippen der Wand – genau das ist ihre Stufe.'
+          : 'Läuft 20 Sekunden lang auf der Wand – eine Probe, sie landet nicht in Home Assistant.';
+      }
+    } catch (e) {
+      ziel.className = 'result err';
+      ziel.textContent = 'Fehler: ' + (e.message || e);
+    }
+  }));
+
+  liste.innerHTML = '';
+  const zugeordnet = A.liste(config);
+  zugeordnet.forEach(e => liste.appendChild(ankuendigungsZeile(e)));
+  ankuendigungenLeerHinweis();
+  document.getElementById('notifyDazu').addEventListener('click', () => {
+    // Die naechste noch nicht zugeordnete Entitaet vorschlagen -- eine Zeile, die mit der
+    // schon vergebenen beginnt, sieht aus wie ein Fehler.
+    const belegt = new Set(ankuendigungenLesen().map(x => x.entity));
+    const frei = ankuendigungsHelfer.find(h => !belegt.has(h.entity_id));
+    liste.appendChild(ankuendigungsZeile({ entity: frei ? frei.entity_id : '', stufe: 'info', titel: '' }));
+    ankuendigungenLeerHinweis();
+  });
+}
+
+function ankuendigungenLeerHinweis() {
+  const liste = document.getElementById('notifyListe');
+  const alt = liste.querySelector('.notify-leer');
+  if (alt) alt.remove();
+  if (!liste.querySelector('.notify-zeile')) {
+    const p = document.createElement('div');
+    p.className = 'notify-leer';
+    p.textContent = ankuendigungsHelfer.length
+      ? 'Noch kein Text-Helfer zugeordnet – auf der Wand erscheint nie eine Ankündigung.'
+      : 'Home Assistant meldet keinen Text-Helfer (input_text). Dort unter Einstellungen → Geräte & Dienste → Helfer einen „Text“ anlegen.';
+    liste.appendChild(p);
+  }
+}
+
+function ankuendigungsZeile(e) {
+  const A = window.AnkuendigungModul;
+  const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const zeile = document.createElement('div');
+  zeile.className = 'notify-zeile';
+  // Eine zugeordnete Entitaet, die Home Assistant gerade nicht meldet, bleibt in der Auswahl
+  // stehen -- sonst verschwindet sie beim naechsten Speichern stillschweigend aus der Liste.
+  const kennt = ankuendigungsHelfer.some(h => h.entity_id === e.entity);
+  const optionen = ankuendigungsHelfer.map(h =>
+    `<option value="${esc(h.entity_id)}"${h.entity_id === e.entity ? ' selected' : ''}>${esc(h.name)} — ${esc(h.entity_id)}</option>`).join('')
+    + (e.entity && !kennt ? `<option value="${esc(e.entity)}" selected>${esc(e.entity)} (gerade nicht gemeldet)</option>` : '');
+  zeile.innerHTML = `
+    <div class="notify-felder">
+      <select class="nz-entity" aria-label="Text-Helfer"><option value="">– Text-Helfer wählen –</option>${optionen}</select>
+      <select class="nz-stufe" aria-label="Stufe">${A.REIHENFOLGE.map(k =>
+        `<option value="${k}"${k === e.stufe ? ' selected' : ''}>${A.STUFEN[k].name}</option>`).join('')}</select>
+      <input type="text" class="nz-titel" maxlength="40" placeholder="Überschrift (freiwillig)" value="${esc(e.titel || '')}">
+      <button type="button" class="nz-weg" aria-label="Zuordnung entfernen">×</button>
+    </div>
+    <div class="nz-stand"></div>`;
+  const stand = () => {
+    const id = zeile.querySelector('.nz-entity').value;
+    const stufe = zeile.querySelector('.nz-stufe').value;
+    zeile.style.setProperty('--sf', STUFEN_FARBE[stufe]);
+    const el = zeile.querySelector('.nz-stand');
+    const h = ankuendigungsHelfer.find(x => x.entity_id === id);
+    el.classList.remove('an');
+    if (!id) { el.textContent = 'Kein Text-Helfer gewählt – diese Zeile wird nicht gespeichert.'; return; }
+    if (!h) { el.textContent = 'Diese Entität meldet Home Assistant gerade nicht.'; return; }
+    // Dieselbe Funktion wie auf der Wand entscheidet, was als leer gilt -- sonst sagt diese
+    // Seite etwas anderes voraus, als dort passiert.
+    const zeigt = window.DashboardRender ? DashboardRender.ankuendigungsText(h.zustand) : String(h.zustand || '').trim();
+    el.innerHTML = `Steht gerade drin: <code>${h.zustand === '' ? '(leer)' : esc(h.zustand)}</code> – `
+      + (zeigt ? '<strong>wird angezeigt</strong>.' : 'gilt als leer, es erscheint nichts.');
+    el.classList.toggle('an', !!zeigt);
+  };
+  zeile.querySelector('.nz-entity').addEventListener('change', stand);
+  zeile.querySelector('.nz-stufe').addEventListener('change', stand);
+  zeile.querySelector('.nz-weg').addEventListener('click', () => { zeile.remove(); ankuendigungenLeerHinweis(); });
+  stand();
+  return zeile;
+}
+
+/** Was in den Zeilen steht -- geprueft durch dieselbe Funktion wie auf der Wand und im Server. */
+function ankuendigungenLesen() {
+  const roh = [...document.querySelectorAll('#notifyListe .notify-zeile')].map(z => ({
+    entity: z.querySelector('.nz-entity').value,
+    stufe: z.querySelector('.nz-stufe').value,
+    titel: z.querySelector('.nz-titel').value
+  }));
+  return window.AnkuendigungModul ? AnkuendigungModul.liste({ ankuendigungen: roh }) : roh;
+}
+
