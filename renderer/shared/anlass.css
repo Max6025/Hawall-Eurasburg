@@ -507,3 +507,45 @@ body.anlass-weihnachten .st-einrichten {
 }
 body.anlass-weihnachten .st-einrichten:active { background: #f1e8d6; }
 
+/* --- Die Ankuendigung im Weihnachtsdesign --------------------------------------------------
+   Dieselbe Regel wie bei Karten und Statusseite: Das Festdesign bringt DECKENDE Flaechen mit.
+   Glas mit heller Schrift waere in der Leiste vor dem Taghimmel nicht zu lesen.
+
+   Jede Stufe hat ihre Festfarbe -- Blau, Gold, Rot -- mit Zuckergussrand und gestickter Naht
+   wie die Karten, das Zeichen in einer weissen Scheibe, die Art in der Weihnachtsschrift. Der
+   TEXT bleibt in der Leseschrift: Er ist die Auskunft, und die Zierschrift hat keine
+   brauchbaren Ziffern (siehe oben bei der Schrift). */
+body.anlass-weihnachten .notify-overlay { --nf1: #2f72e6; --nf2: #183f9c; --kachel-akzent: #ffffff; --text: #ffffff; }
+body.anlass-weihnachten .notify-overlay[data-stufe="wichtig"] { --nf1: #f0a321; --nf2: #b9690a; }
+body.anlass-weihnachten .notify-overlay[data-stufe="stoerung"] { --nf1: #e8354b; --nf2: #9c1228; }
+body.anlass-weihnachten .notify-overlay.show.vollbild,
+body.anlass-weihnachten .notify-overlay.show.vollbild[data-stufe="stoerung"] { background: rgba(8, 12, 40, 0.82); }
+body.anlass-weihnachten .notify-box {
+  background: linear-gradient(158deg, var(--nf1) 0%, var(--nf2) 100%);
+  border: 0.4vh solid rgba(255, 255, 255, 0.95);
+  outline: 0.2vh dashed rgba(255, 255, 255, 0.55); outline-offset: -1.3vh;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 1.4vh 3.4vh rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+/* Der Farbbalken der Stufe entfaellt: Hier traegt die ganze Flaeche die Farbe. */
+body.anlass-weihnachten .notify-overlay.vollbild .notify-box { border-top: 0.4vh solid rgba(255, 255, 255, 0.95); }
+body.anlass-weihnachten .notify-overlay.leiste .notify-box { border-left: 0.4vh solid rgba(255, 255, 255, 0.95); outline-offset: -0.8vh; }
+body.anlass-weihnachten .notify-zeichen {
+  box-sizing: border-box; padding: 1.1vh; border-radius: 50%; background: #fff; color: var(--nf2);
+}
+body.anlass-weihnachten .notify-overlay.leiste .notify-zeichen { padding: 0.5vh; }
+body.anlass-weihnachten .notify-titel {
+  font-family: 'Panel Weihnachten', 'Panel Handschrift', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 700; letter-spacing: 0.04em; text-transform: none; font-size: 5vh; color: #fff;
+  text-shadow: 0 0.3vh 0.6vh rgba(0, 0, 0, 0.3);
+}
+body.anlass-weihnachten .notify-overlay.leiste .notify-titel { font-size: 2.8vh; letter-spacing: 0.02em; }
+body.anlass-weihnachten .notify-zeit,
+body.anlass-weihnachten .notify-fuss { color: rgba(255, 255, 255, 0.86); }
+body.anlass-weihnachten .notify-overlay .notify-text,
+body.anlass-weihnachten .notify-kurz { color: #fff; text-shadow: 0 0.2vh 0.5vh rgba(0, 0, 0, 0.28); }
+body.anlass-weihnachten .notify-box .as-text h2,
+body.anlass-weihnachten .notify-box .as-text h3 { color: #fff; }
+body.anlass-weihnachten .notify-mehr { color: var(--nf2); background: #fff; border-color: #fff; }
+

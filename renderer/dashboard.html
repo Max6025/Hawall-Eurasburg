@@ -143,17 +143,27 @@
        Aufwachen wieder ein. Siehe .panel-blende in shared/dashboard.css. -->
   <div class="panel-blende" id="panelBlende"></div>
 
-  <div class="notify-overlay" id="notifyOverlay">
+  <!-- Die Ankuendigung. EIN Kasten, zwei Lagen (Vollbild und Leiste) und drei Stufen
+       (data-stufe: info, wichtig, stoerung) -- was wann wo steht, entscheidet
+       shared/ankuendigung.js, hier steht nur das Geruest. -->
+  <div class="notify-overlay" id="notifyOverlay" data-stufe="info">
     <div class="notify-box" id="notifyBox">
-      <div class="notify-kopf" id="notifyKopf"></div>
+      <div class="notify-kopf">
+        <span class="notify-zeichen" id="notifyZeichen"></span>
+        <span class="notify-titel" id="notifyKopf"></span>
+        <span class="notify-zeit" id="notifyZeit"></span>
+      </div>
       <div class="notify-text as-text" id="notifyText"></div>
       <!-- Die Kurzfassung fuer die untere Leiste. Dort ist Platz fuer eine Zeile, nicht fuer
            einen Absatz -- der ganze Text kommt beim Antippen zurueck. -->
       <div class="notify-kurz" id="notifyKurz"></div>
+      <span class="notify-mehr" id="notifyMehr" hidden></span>
+      <div class="notify-fuss">Antippen: gelesen</div>
     </div>
   </div>
 
 <script src="shared/dashboard-render.js"></script>
+<script src="shared/ankuendigung.js"></script>
 <script src="shared/qr.js"></script>
 <script src="shared/angleichen.js"></script>
 <script src="shared/akku.js"></script>
@@ -431,7 +441,7 @@ async function renderStatusView() {
 
   letzteAnzeigeEntitaeten = DashboardRender.statusEntitaeten(statesById, statusEinstellungenJetzt());
   if (config && config.sunEntity) letzteAnzeigeEntitaeten.add(config.sunEntity);
-  if (config && config.notifyEntity) letzteAnzeigeEntitaeten.add(config.notifyEntity);
+  notifyEntitaeten().forEach(id => letzteAnzeigeEntitaeten.add(id));
   (schonerLayout || []).forEach(e => { if (e.entity_id) letzteAnzeigeEntitaeten.add(e.entity_id); });
 }
 
@@ -985,7 +995,7 @@ async function render() {
   // Liste speist die Signatur unten; siehe kartenEntitaeten().
   letzteAnzeigeEntitaeten = kartenEntitaeten(layout);
   if (config && config.sunEntity) letzteAnzeigeEntitaeten.add(config.sunEntity);
-  if (config && config.notifyEntity) letzteAnzeigeEntitaeten.add(config.notifyEntity);
+  notifyEntitaeten().forEach(id => letzteAnzeigeEntitaeten.add(id));
   // Die Sensoren des BILDSCHIRMSCHONERS stehen auf einem anderen Dashboard und kaemen sonst
   // nie durch diesen Filter -- und der Schoner ist genau die Flaeche, die am laengsten zu
   // sehen ist. Ohne diese Zeile standen dort Werte, die sich stundenlang nicht ruehrten.
@@ -1336,50 +1346,73 @@ function applyTheme() {
   document.body.classList.toggle('anlass-tag', isDay && weihnachten);
 }
 
-// --- Ankuendigungs-Box: bei Inhalt in der konfigurierten input_text-Entitaet wird alles
-// abgedunkelt und der Text in einer Box angezeigt, die sich schnell "zeichnet". Leer/unknown
-// -> Box verschwindet wieder. ---
-let notifyVisible = false;
-let notifyText = '';
+// --- Ankuendigungen ------------------------------------------------------------------------
+//
+// Seit 1.0.59 in STUFEN (Information, Wichtig, Stoerung), jede mit eigenem Aussehen und
+// eigenem Ablauf, und mehrere Textsensoren nebeneinander. Was wann wo steht, rechnet
+// shared/ankuendigung.js (`plan()`); hier wird nur gezeigt, was dort herauskommt.
+//
+// Der Kasten kennt zwei Lagen und den Weg dazwischen: VOLLBILD (fuellt den Bildschirm, der
+// Text so gross, wie er hineinpasst) und LEISTE (eine Zeile unten). Er kommt mit einer
+// Bewegung und geht mit einer -- nie einfach weg.
+const NOTIFY_ABGANG_MS = 700;      // so lange dauert die Bewegung beim Verschwinden (dashboard.css)
+const NOTIFY_AUFTRITT_MS = 900;
+let notifyStand = {
+  gezeigt: {},     // { entity: text } -- schon gross gezeigt oder weggetippt
+  getoent: {},     // { entity: text } -- dafuer kam der Warnton schon
+  laeuft: null,    // die Entitaet, die gerade gross dasteht
+  zeigt: null      // was der Kasten gerade zeigt: { modus, entity, text, stufe }
+};
 let notifyUhr = null;
+let notifyGehtUhr = null;
+let notifyKommtUhr = null;
+// Eine Probe-Ankuendigung von der Einstellungsseite ("auf der Wand ausprobieren"). Sie kommt
+// NICHT aus Home Assistant und geht von selbst wieder -- zum Ansehen der Stufen, nicht zum
+// Verschicken von Nachrichten.
+let notifyProbe = null;
+
+/** Die Entitaeten aller zugeordneten Textsensoren -- fuer den Filter der Live-Verbindung. */
+function notifyEntitaeten() {
+  return AnkuendigungModul.liste(config).map(e => e.entity);
+}
+
+function notifySchonerLiegt() {
+  return !!(schoner && schoner.istSichtbar());
+}
 
 /**
- * Die Ankuendigung in zwei Schritten.
- *
- * Erst fuellt sie den Bildschirm -- eine Ankuendigung, die man uebersehen kann, ist keine.
- * Nach einer einstellbaren Zeit wandert sie nach unten in die Leiste und bleibt dort als
- * eine Zeile stehen, solange die Entitaet Text enthaelt. So ist das Dashboard wieder
- * benutzbar, ohne dass die Nachricht verschwindet.
- *
- * Die Bewegung laeuft ueber die tatsaechliche Lage der Leiste, nicht ueber geschaetzte
- * Werte: Die Box wandert genau dorthin, wo die Karte sass, die sie ersetzt.
+ * Wo der Kasten liegt. Gesetzt in Pixeln, gemessen an der tatsaechlichen Leiste: Er wandert
+ * genau dorthin, wo die Karte sass, die er ersetzt -- nicht ungefaehr.
  */
 function notifyGeometrie(zielIstLeiste) {
   const box = $('notifyBox');
   if (!box) return;
+  const B = window.innerWidth, H = window.innerHeight;
   if (!zielIstLeiste) {
-    const breite = Math.min(window.innerWidth * 0.8, window.innerHeight * 1.3);
-    box.style.left = Math.round((window.innerWidth - breite) / 2) + 'px';
-    box.style.width = Math.round(breite) + 'px';
-    box.style.top = '12vh';
-    box.style.height = 'auto';
-    box.style.maxHeight = '76vh';
+    // Fast der ganze Bildschirm. Vorher stand hier ein Kasten von 80 % Breite mit kleiner
+    // Schrift oben und viel Leere darunter (gemeldet am 2026-12-07: "wir koennen den Platz
+    // schon ausnutzen"). Die Hoehe ist jetzt FEST -- nur so laesst sich der Text einpassen.
+    box.style.left = Math.round(B * 0.04) + 'px';
+    box.style.width = Math.round(B * 0.92) + 'px';
+    box.style.top = Math.round(H * 0.06) + 'px';
+    box.style.height = Math.round(H * 0.88) + 'px';
+    box.style.maxHeight = 'none';
     return;
   }
-  // Die Leiste kann fehlen (keine Karte eingerichtet) -- dann unten mittig ein Streifen in
-  // derselben Hoehe. Die Ankuendigung darf nicht davon abhaengen, dass jemand eine Uhr
-  // eingerichtet hat.
-  const leiste = $('unterleiste');
-  // Die Karte IN der Leiste ist das genaue Ziel -- die Leiste selbst hat Innenabstand, und
-  // die Box waere sonst breiter als das, was sie ersetzt. Steht dort keine Karte, bleibt die
-  // Leiste als Naeherung; gibt es auch die nicht, ein Streifen unten in derselben Hoehe.
-  const karteDrin = leiste && leiste.querySelector('.card');
-  const r = karteDrin
-    ? karteDrin.getBoundingClientRect()
-    : ((leiste && leiste.offsetHeight > 8)
-      ? leiste.getBoundingClientRect()
-      : { left: window.innerWidth * 0.02, width: window.innerWidth * 0.96,
-          top: window.innerHeight - window.innerHeight * 0.115, height: window.innerHeight * 0.1 });
+  // Im Bildschirmschoner gibt es keine Unterleiste -- und das Dashboard darunter ruht
+  // (content-visibility), seine Karte laesst sich nicht messen. Dann ein Streifen unten.
+  const streifen = { left: B * 0.02, width: B * 0.96, top: H - H * 0.125, height: H * 0.1 };
+  let r = streifen;
+  if (!notifySchonerLiegt()) {
+    // Die Leiste kann fehlen (keine Karte eingerichtet). Die Karte IN der Leiste ist das
+    // genaue Ziel -- die Leiste selbst hat Innenabstand, und der Kasten waere sonst breiter
+    // als das, was er ersetzt.
+    const leiste = $('unterleiste');
+    const karteDrin = leiste && leiste.querySelector('.card');
+    if (karteDrin) r = karteDrin.getBoundingClientRect();
+    else if (leiste && leiste.offsetHeight > 8) r = leiste.getBoundingClientRect();
+    if (!(r.width > 40 && r.height > 20)) r = streifen;
+  }
   box.style.left = Math.round(r.left) + 'px';
   box.style.width = Math.round(r.width) + 'px';
   box.style.top = Math.round(r.top) + 'px';
@@ -1387,62 +1420,235 @@ function notifyGeometrie(zielIstLeiste) {
   box.style.maxHeight = 'none';
 }
 
-function notifyVollbild() {
+/**
+ * Den Text im Vollbild so gross setzen, wie er hineinpasst.
+ *
+ * Ein kurzer Satz soll den Bildschirm fuellen wie ein Plakat; ein langer Text muss kleiner
+ * werden, statt unten herauszulaufen. Gemessen wird an einer unsichtbaren KOPIE in der
+ * endgueltigen Groesse: Der echte Kasten ist in diesem Augenblick noch unterwegs (er waechst
+ * aus der Leiste heraus), und an einem Kasten in Bewegung misst man irgendetwas.
+ */
+function notifyEinpassen() {
+  const o = $('notifyOverlay');
+  const box = $('notifyBox');
+  const text = $('notifyText');
+  if (!o || !box || !text) return;
+  const B = window.innerWidth, H = window.innerHeight;
+  const huelle = document.createElement('div');
+  huelle.className = 'notify-overlay show vollbild notify-mess';
+  huelle.dataset.stufe = o.dataset.stufe;
+  huelle.dataset.form = o.dataset.form;
+  const kopie = box.cloneNode(true);
+  kopie.removeAttribute('id');
+  kopie.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+  kopie.style.cssText = `left:${Math.round(B * 0.04)}px; width:${Math.round(B * 0.92)}px; `
+    + `top:${Math.round(H * 0.06)}px; height:${Math.round(H * 0.88)}px; max-height:none;`;
+  huelle.appendChild(kopie);
+  document.body.appendChild(huelle);
+  const t = kopie.querySelector('.notify-text');
+  // Zwischen 2,6 % und 13 % der Bildschirmhoehe. Kleiner wird es nicht -- dann lieber rollen.
+  let klein = H * 0.026, gross = H * 0.13;
+  const passt = (px) => {
+    t.style.fontSize = px + 'px';
+    return t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1;
+  };
+  if (!passt(klein)) {
+    gross = klein;
+  } else {
+    for (let i = 0; i < 12 && gross - klein > 1; i++) {
+      const mitte = (klein + gross) / 2;
+      if (passt(mitte)) klein = mitte; else gross = mitte;
+    }
+    gross = klein;
+  }
+  huelle.remove();
+  text.style.fontSize = Math.floor(gross) + 'px';
+}
+
+/** Kopf, Text und Kurzfassung einer Ankuendigung in den Kasten schreiben. */
+function notifyInhalt(a) {
+  const o = $('notifyOverlay');
+  o.dataset.stufe = a.stufe;
+  o.dataset.form = AnkuendigungModul.form(a.text);
+  $('notifyZeichen').innerHTML = AnkuendigungModul.ZEICHEN[a.stufe];
+  $('notifyKopf').textContent = a.titel;
+  // Markdown aus shared/markdown.js: Erst wird ALLES maskiert, danach werden ausschliesslich
+  // die eigenen Auszeichnungen zu Tags. Aus einem Text, den jemand in Home Assistant eintippt,
+  // kann so nie HTML entstehen.
+  $('notifyText').innerHTML = MarkdownModul.markdown(a.text, DashboardRender.esc);
+  $('notifyKurz').textContent = DashboardRender.ankuendigungKurz(a.text);
+  // Seit wann der Text dasteht. Ohne das liest man "Tor steht offen" und weiss nicht, ob das
+  // von eben ist oder von heute frueh.
+  let zeit = '';
+  if (a.seit > 0) {
+    const d = new Date(a.seit);
+    const heute = new Date();
+    const uhr = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    zeit = (d.toDateString() === heute.toDateString())
+      ? `seit ${uhr} Uhr`
+      : `seit ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })} ${uhr} Uhr`;
+  }
+  $('notifyZeit').textContent = zeit;
+}
+
+function notifyVollbild(a, frisch) {
   const o = $('notifyOverlay');
   o.classList.add('vollbild');
   o.classList.remove('leiste');
   document.body.classList.remove('ankuendigung-in-leiste');
   notifyGeometrie(false);
+  notifyEinpassen();
+  if (!frisch) return;
 
+  notifyStand.laeuft = a.entity;
   clearTimeout(notifyUhr);
   const sek = Number(config && config.notifySekunden);
-  // 0 heisst ausdruecklich "bleibt gross" -- wer eine Ankuendigung dauerhaft im Bild haben
-  // will, soll das koennen, ohne einen zweiten Schalter dafuer zu brauchen.
-  if (sek > 0) notifyUhr = setTimeout(notifyInLeiste, sek * 1000);
+  // 0 heisst ausdruecklich "bleibt gross, bis jemand tippt".
+  if (sek > 0) notifyUhr = setTimeout(notifyGelesen, sek * 1000);
+
+  // Der Warnton -- nur bei der Stufe, die einen hat, nur einmal je Wortlaut, und nachts nur
+  // auf ausdruecklichen Wunsch. Die Entscheidung steht in ankuendigung.js.
+  if (AnkuendigungModul.tonFaellig({
+    ankuendigung: a, getoent: notifyStand.getoent,
+    tonAn: !(config && config.notifyTon === false),
+    tonNachts: !!(config && config.notifyTonNachts),
+    panelAus: !!(letzterSteuerungszustand && letzterSteuerungszustand.panelOn === false)
+  })) {
+    notifyStand.getoent[a.entity] = a.text;
+    ankuendigungsTonSpielen();
+  }
 }
 
 function notifyInLeiste() {
   const o = $('notifyOverlay');
-  if (!notifyVisible) return;
   // Die Karte in der Leiste weicht -- zwei Dinge uebereinander waeren beides unlesbar.
-  document.body.classList.add('ankuendigung-in-leiste');
+  document.body.classList.toggle('ankuendigung-in-leiste', !notifySchonerLiegt());
   o.classList.remove('vollbild');
   o.classList.add('leiste');
+  $('notifyText').style.fontSize = '';
   notifyGeometrie(true);
 }
 
+/**
+ * Die Ankuendigung geht -- mit einer Bewegung, nicht mit einem Schnitt (gewuenscht am
+ * 2026-12-07: "nicht einfach zack weg"). Ohne Ton.
+ *
+ * Der Kasten bekommt die Klasse `geht` und faehrt weg; erst danach wird die Huelle
+ * ausgeblendet. Sichtbarkeit gehoert an den Container: Teile, die sich selbst bewegt haben,
+ * raeumen sich nicht selbst weg.
+ */
+function notifyAbgang() {
+  const o = $('notifyOverlay');
+  notifyStand.zeigt = null;
+  clearTimeout(notifyKommtUhr);
+  o.classList.remove('kommt');
+  o.classList.add('geht');
+  document.body.classList.remove('ankuendigung-in-leiste');
+  clearTimeout(notifyGehtUhr);
+  notifyGehtUhr = setTimeout(() => {
+    o.classList.remove('show', 'vollbild', 'leiste', 'geht');
+  }, NOTIFY_ABGANG_MS);
+}
+
+/** Bringt den Kasten auf das, was `plan()` ergeben hat. */
+function notifyZeigen(p) {
+  const o = $('notifyOverlay');
+  if (!o) return;
+  const a = p.vollbild || p.leiste;
+  const vorher = notifyStand.zeigt;
+  if (!a) {
+    notifyStand.laeuft = null;
+    clearTimeout(notifyUhr);
+    if (vorher) { notifyAbgang(); helligkeitAnpassen(); }
+    return;
+  }
+  const modus = p.vollbild ? 'vollbild' : 'leiste';
+  const neuerInhalt = !vorher || vorher.entity !== a.entity || vorher.text !== a.text;
+  const neuerModus = !vorher || vorher.modus !== modus;
+
+  if (neuerInhalt) notifyInhalt(a);
+  const mehr = $('notifyMehr');
+  mehr.hidden = !p.weitere;
+  mehr.textContent = p.weitere ? (modus === 'vollbild'
+    ? (p.weitere === 1 ? '1 weitere Ankündigung' : p.weitere + ' weitere Ankündigungen')
+    : '+' + p.weitere) : '';
+
+  if (!vorher) {
+    // Er kommt -- auch das mit einer Bewegung. Ein Abgang, der gerade laeuft, ist damit vorbei.
+    clearTimeout(notifyGehtUhr);
+    o.classList.remove('geht');
+    o.classList.add('show', 'kommt');
+    clearTimeout(notifyKommtUhr);
+    notifyKommtUhr = setTimeout(() => o.classList.remove('kommt'), NOTIFY_AUFTRITT_MS);
+  }
+  notifyStand.zeigt = { modus, entity: a.entity, text: a.text, stufe: a.stufe };
+  if (modus === 'vollbild') {
+    if (neuerModus || neuerInhalt) notifyVollbild(a, true);
+  } else {
+    notifyStand.laeuft = null;
+    clearTimeout(notifyUhr);
+    // Die Lage wird bei JEDEM Durchlauf nachgezogen, nicht nur beim Wechsel: Legt sich der
+    // Schoner hin, gehoert die Zeile in seinen Streifen statt auf die (dann ruhende) Karte der
+    // Unterleiste -- und beim Start gibt es diese Karte noch gar nicht. Dieselben Pixelwerte
+    // noch einmal zu setzen loest keine Bewegung aus.
+    notifyInLeiste();
+  }
+  if (neuerModus || neuerInhalt) helligkeitAnpassen();
+}
+
+/** Die grosse Ankuendigung ist gelesen (Zeit um oder angetippt): Die naechste kommt, oder die Leiste. */
+function notifyGelesen() {
+  const z = notifyStand.zeigt;
+  clearTimeout(notifyUhr);
+  if (z && z.modus === 'vollbild') notifyStand.gezeigt[z.entity] = z.text;
+  notifyStand.laeuft = null;
+  applyNotify();
+}
+
+/** Die Zeile wurde angetippt: Alles, was gerade gilt, noch einmal gross -- ohne zweiten Ton. */
+function notifyNochmal() {
+  if (notifySchonerLiegt()) schonerWecken();
+  notifyStand.gezeigt = {};
+  applyNotify();
+}
 
 function applyNotify() {
-  if (!config || !config.notifyEntity) return;
-  const s = statesById[config.notifyEntity];
+  if (!config) return;
+  const eintraege = AnkuendigungModul.liste(config);
+  const zustaende = notifyProbe ? { ...statesById, [notifyProbe.entity]: notifyProbe.zustand } : statesById;
+  if (notifyProbe) eintraege.push({ entity: notifyProbe.entity, stufe: notifyProbe.stufe, titel: '' });
   // Was als "nichts anzuzeigen" gilt, steht in dashboard-render.js -- dort auch die
   // Begruendung, warum die Liste laenger ist als nur unknown/unavailable.
-  const text = DashboardRender.ankuendigungsText(s ? s.state : '');
-  const hasText = !!text;
-  // Markdown aus shared/markdown.js: erst
-  // wird ALLES maskiert, danach werden ausschliesslich die eigenen Auszeichnungen zu Tags.
-  // Aus einem Text, den jemand in Home Assistant eintippt, kann so nie HTML entstehen.
-  if (hasText && text !== notifyText) {
-    $('notifyText').innerHTML = MarkdownModul.markdown(text, DashboardRender.esc);
-    $('notifyKopf').textContent = config.notifyTitel || 'Ankündigung';
-    $('notifyKurz').textContent = DashboardRender.ankuendigungKurz(text);
-    notifyText = text;
-    // Neuer Text faengt wieder gross an -- sonst erschiene eine frische Ankuendigung
-    // unbemerkt als Zeile am unteren Rand.
-    if (notifyVisible) notifyVollbild();
-  }
+  const aktiv = AnkuendigungModul.aktive(eintraege, zustaende, DashboardRender.ankuendigungsText);
+  notifyStand.gezeigt = AnkuendigungModul.gezeigtAufraeumen(notifyStand.gezeigt, aktiv);
+  notifyStand.getoent = AnkuendigungModul.gezeigtAufraeumen(notifyStand.getoent, aktiv);
+  notifyZeigen(AnkuendigungModul.plan({
+    aktiv, gezeigt: notifyStand.gezeigt,
+    schonerLiegt: notifySchonerLiegt(), laeuft: notifyStand.laeuft
+  }));
+}
 
-  if (hasText && !notifyVisible) {
-    notifyVisible = true;
-    $('notifyOverlay').classList.add('show');
-    notifyVollbild();
-  } else if (!hasText && notifyVisible) {
-    notifyVisible = false;
-    notifyText = '';
-    clearTimeout(notifyUhr);
-    $('notifyOverlay').classList.remove('show', 'vollbild', 'leiste');
-    document.body.classList.remove('ankuendigung-in-leiste');
-  }
+/**
+ * Eine Probe-Ankuendigung von der Einstellungsseite: zeigt 20 Sekunden lang, wie eine Stufe
+ * auf dieser Wand aussieht und klingt. Sie kommt nicht aus Home Assistant und landet dort auch
+ * nicht.
+ */
+function notifyProbeZeigen(stufe) {
+  if (!AnkuendigungModul.STUFEN[stufe]) return;
+  const entity = 'probe.' + stufe;
+  notifyProbe = {
+    entity, stufe,
+    zustand: {
+      entity_id: entity, last_changed: new Date().toISOString(),
+      state: { info: 'Das Paket liegt vor der Haustür.', wichtig: 'Die Waschmaschine ist fertig.',
+        stoerung: 'Das Hoftor steht seit 20 Minuten offen.' }[stufe]
+    }
+  };
+  delete notifyStand.gezeigt[entity];
+  delete notifyStand.getoent[entity];
+  applyNotify();
+  clearTimeout(notifyProbeZeigen.uhr);
+  notifyProbeZeigen.uhr = setTimeout(() => { notifyProbe = null; applyNotify(); }, 20000);
 }
 
 // --- Geräte-Akkuwarnung: Akkustand des Windows-Geräts selbst (Tablet/Notebook), auf
@@ -1613,9 +1819,34 @@ function akkuTonSpielen(erzwingen) {
     // irgendwann weg -- auch einen lauten. Beim Ausprobieren (erzwingen) die mittlere Stufe,
     // damit man hoert, was einen erwartet, ohne dass es gleich schrillt.
     const stufe = erzwingen ? 2 : Math.max(1, akkuStufeJetzt);
-    const motiv = AkkuModul.stufenMotiv(stufe);
-    const grund = AkkuModul.stufenEinstellung(stufe).lautstaerke;
+    motivSpielen(AkkuModul.stufenMotiv(stufe), AkkuModul.stufenEinstellung(stufe).lautstaerke);
+    tonZustandMelden();
+  } catch (e) {
+    tonZustandMelden(String(e && e.message || e));
+  }
+}
 
+/**
+ * Der Warnton einer Stoerung.
+ *
+ * Kein neuer Klang: Es ist das dringende Motiv der Akkuwarnung, das auf dieser Wand schon
+ * "hier stimmt etwas nicht" bedeutet. Ein zweiter Warnklang waere einer, den man erst lernen
+ * muss. Er kommt genau EINMAL, beim Erscheinen -- nicht beim Verschwinden und nicht in Schleife.
+ */
+function ankuendigungsTonSpielen() {
+  try {
+    if (!tonKontext) tonKontext = new (window.AudioContext || window.webkitAudioContext)();
+    if (tonKontext.state === 'suspended') tonKontext.resume().catch(() => {});
+    motivSpielen(AkkuModul.stufenMotiv(3), AkkuModul.stufenEinstellung(3).lautstaerke);
+    tonZustandMelden();
+  } catch (e) {
+    tonZustandMelden(String(e && e.message || e));
+  }
+}
+
+/** Ein Motiv (Tonfolge) spielen. Gemeinsam fuer Akkuwarnung und Ankuendigung. */
+function motivSpielen(motiv, grund) {
+  {
     const start = tonKontext.currentTime + 0.02;
     motiv.toene.forEach((hz, i) => {
       const versatz = i * motiv.abstand;
@@ -1634,9 +1865,6 @@ function akkuTonSpielen(erzwingen) {
         ton.stop(start + versatz + motiv.dauer + 0.03);
       });
     });
-    tonZustandMelden();
-  } catch (e) {
-    tonZustandMelden(String(e && e.message || e));
   }
 }
 
@@ -1677,6 +1905,7 @@ function befehleEmpfangen() {
     let befehl;
     try { befehl = JSON.parse(e.data); } catch (err) { return; }
     if (befehl && befehl.befehl === 'ton') akkuTonSpielen(true);
+    if (befehl && befehl.befehl === 'ankuendigung-probe') notifyProbeZeigen(befehl.stufe);
     // "Weihnachtston auf der Wand abspielen": der Schlitten fliegt einmal vorbei, mit Schellen --
     // auch wenn gerade der Schoner liegt, denn wer den Knopf drueckt, will es hoeren.
     if (befehl && befehl.befehl === 'bildrate') bildrateMessen(befehl.sekunden);
@@ -1824,6 +2053,10 @@ function helligkeitAnpassen() {
   // Der Schoner dimmt mit. Eine helle Flaeche bei voller Hintergrundbeleuchtung ist in einem
   // dunklen Raum immer noch eine Lampe -- und genau darum ging die Frage, warum der
   // Bildschirm die ganze Zeit an ist.
+  // Eine Stoerung, die gerade gross dasteht, leuchtet voll -- auch ueber dem gedimmten
+  // Schoner. Sie ist der zweite Grund, die Helligkeit zu aendern, und steht deshalb HIER.
+  const z = notifyStand.zeigt;
+  if (z && z.modus === 'vollbild' && z.stufe === 'stoerung') return setBrightnessSafe(100);
   if (schoner && schoner.istSichtbar()) {
     return setBrightnessSafe(BildschirmschonerModul.schonerHelligkeit(config && config.schonerHelligkeit));
   }
@@ -1874,15 +2107,22 @@ document.documentElement.style.cursor = 'none';
 $('zurueckKnopf').innerHTML = ICONS.back;
 $('zurueckKnopf').addEventListener('click', () => navigateTo('main'));
 
-// Antippen der Zeile holt die ganze Ankuendigung zurueck -- in der Leiste steht nur die
-// erste Zeile, und wer mehr wissen will, soll nicht auf den naechsten Textwechsel warten.
+// Antippen: Im Vollbild heisst es "gelesen" (weiter zur naechsten oder in die Leiste), auf
+// der Zeile holt es den ganzen Text zurueck -- dort steht nur die erste Zeile, und wer mehr
+// wissen will, soll nicht auf den naechsten Textwechsel warten.
 $('notifyOverlay').addEventListener('click', () => {
-  if (notifyVisible && $('notifyOverlay').classList.contains('leiste')) notifyVollbild();
+  const z = notifyStand.zeigt;
+  if (!z) return;
+  if (z.modus === 'vollbild') notifyGelesen();
+  else notifyNochmal();
 });
 
-// Fenstergroesse geaendert (Drehung): Die Box haengt an Pixelwerten und muss neu gesetzt werden.
+// Fenstergroesse geaendert (Drehung): Der Kasten haengt an Pixelwerten und muss neu gesetzt werden.
 window.addEventListener('resize', () => {
-  if (notifyVisible) notifyGeometrie($('notifyOverlay').classList.contains('leiste'));
+  const z = notifyStand.zeigt;
+  if (!z) return;
+  notifyGeometrie(z.modus === 'leiste');
+  if (z.modus === 'vollbild') notifyEinpassen();
 });
 
 // --- Panelsteuerung: Anzeigeseite der im Hauptprozess laufenden Logik -----------------------
@@ -1945,6 +2185,9 @@ function schonerPruefen() {
   // Erst umschalten, dann rechnen: helligkeitAnpassen() liest den GESAMTEN Zustand, nicht das
   // letzte Ereignis.
   helligkeitAnpassen();
+  // Mit dem Schoner aendert sich, was von den Ankuendigungen zu sehen sein darf: Eine
+  // Information verschwindet unter ihm, was wichtig ist, wandert in seine Leiste.
+  applyNotify();
 }
 
 /**
@@ -2132,6 +2375,8 @@ function schonerWecken() {
   schoner.verbergen();
   anlassGaesteAnpassen();
   helligkeitAnpassen();
+  // Jetzt ist jemand da: Was gewartet hat (Information, Wichtig), erscheint gross.
+  applyNotify();
   // Wer aufweckt, soll aktuelle Zahlen sehen und nicht den Stand von vor einer Stunde. Der
   // Bedien-Schutz wuerde den Neuaufbau sonst verschieben -- genau wie beim Dashboardwechsel.
   aufbauErzwingen = true;
@@ -2171,6 +2416,15 @@ function liveVerbinden() {
     // Nur, was auf DIESEM Dashboard steht. Ein Haushalt meldet hunderte Aenderungen pro
     // Minute; fuer die allermeisten gibt es hier keine Karte.
     if (!betrifftDiesesDashboard(aenderung.entity_id)) return;
+
+    // Eine Ankuendigung geht IMMER durch den vollen Abruf, auch bei liegendem Schoner: Eine
+    // Stoerung soll dort sofort erscheinen, und was "wichtig" ist, gehoert in seine Leiste.
+    // Der Zweig darunter zoege nur die Karten des Schoners nach.
+    if (notifyEntitaeten().includes(aenderung.entity_id)) {
+      clearTimeout(liveSammler);
+      liveSammler = setTimeout(() => refresh(), 120);
+      return;
+    }
 
     // Liegt der Schoner, ist das Dashboard darunter verdeckt -- neu zu bauen ist dort
     // verschenkte Rechenzeit. Der Schoner dagegen ist zu sehen und muss die Aenderung zeigen.

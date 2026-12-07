@@ -1398,49 +1398,64 @@ body.status-an .unterleiste { flex: 0 0 11vh; }
 body.status-an .unterleiste:empty { flex: 0 0 0; padding: 0; }
 
 
-/* Ankuendigungs-Box: erscheint, wenn die konfigurierte input_text-Entitaet Inhalt hat --
-   dunkelt alles ab, der Rahmen "zeichnet" sich zuegig, danach faedet der Text ein. */
 /* --- Ankuendigung -------------------------------------------------------------------------
-   Zwei Zustaende, und der Weg dazwischen ist die eigentliche Arbeit.
+   EIN Kasten, zwei Lagen, drei Stufen.
 
-   VOLLBILD: Die Ankuendigung fuellt den Bildschirm, dahinter ist alles abgedunkelt. Eine
-   Nachricht, die man uebersehen kann, ist keine.
+   VOLLBILD: Die Ankuendigung fuellt den Bildschirm, dahinter ist alles abgedunkelt. Der Text
+   wird so gross gesetzt, wie er hineinpasst (notifyEinpassen in dashboard.html) -- ein Satz
+   steht da wie ein Plakat, ein langer Text entsprechend kleiner.
 
-   LEISTE: Nach der eingestellten Zeit wandert sie nach unten in den Streifen und bleibt dort
-   als eine Zeile stehen, solange die Entitaet Text enthaelt. Das Dashboard ist wieder
-   benutzbar, ohne dass die Nachricht verschwindet -- und die Karte, die dort sonst sitzt
-   (meist die Uhr), weicht so lange.
+   LEISTE: Danach wandert sie nach unten in den Streifen und bleibt dort als eine Zeile stehen,
+   solange der Sensor Text enthaelt. Das Dashboard ist wieder benutzbar, und die Karte, die
+   dort sonst sitzt (meist die Uhr), weicht so lange. Im Bildschirmschoner ist es ein Streifen
+   am unteren Rand.
 
-   Die Lage der Box setzt das Dashboard in Pixeln, gemessen an der tatsaechlichen Leiste. Sie
-   wandert deshalb genau dorthin, wo die Karte sass, die sie ersetzt -- nicht ungefaehr.
+   STUFEN (data-stufe an der Huelle): info, wichtig, stoerung. Jede hat eine eigene Farbe UND
+   ein eigenes Zeichen (Kreis mit i, Ausrufezeichen, Warndreieck) -- Farbe allein traegt nicht
+   aus fuenf Metern und gar nicht fuer jemanden, der Rot und Gruen verwechselt. Was eine Stufe
+   TUT (warten, Leiste im Schoner, sofort gross mit Ton), steht in shared/ankuendigung.js.
+
+   Die Lage des Kastens setzt das Dashboard in Pixeln, gemessen an der tatsaechlichen Leiste.
    Animiert wird left/top/width/height: nicht das Billigste fuer die Grafikeinheit, aber es
-   ist EIN Element und EIN Uebergang, kein Dauerlauf. */
+   ist EIN Element und EIN Uebergang, kein Dauerlauf. Kommen und Gehen laufen dagegen nur ueber
+   transform und opacity. */
 .notify-overlay {
   position: fixed; inset: 0; z-index: 9998;
   opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity 0.35s ease, visibility 0.35s, background 0.9s ease, backdrop-filter 0.9s ease;
+  transition: opacity 0.35s ease, visibility 0.35s, background 0.7s ease;
   background: rgba(6, 6, 12, 0);
+  --kachel-akzent: #7fb2ff;
+  --notify-flaeche: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.notify-overlay[data-stufe="wichtig"] { --kachel-akzent: #f6c85a; }
+.notify-overlay[data-stufe="stoerung"] {
+  --kachel-akzent: #ff7a66;
+  /* Die Stoerung darf Flaeche faerben -- dieselbe Ausnahme wie bei der Statusseite: Hier IST
+     die Farbe die Aussage, und sie muss aus dem Nebenzimmer zu sehen sein. */
+  --notify-flaeche: color-mix(in srgb, #ff4a35 26%, color-mix(in srgb, var(--text) 8%, transparent));
 }
 .notify-overlay.show { opacity: 1; visibility: visible; }
 
 /* Nur im Vollbild wird abgedunkelt und der Rest gesperrt. In der Leiste soll man das
-   Dashboard wieder bedienen koennen -- die Box faengt dort nur ihre eigene Flaeche ab. */
+   Dashboard wieder bedienen koennen -- der Kasten faengt dort nur seine eigene Flaeche ab. */
 .notify-overlay.show.vollbild {
-  background: rgba(6, 6, 12, 0.84);
+  background: rgba(6, 6, 12, 0.86);
   backdrop-filter: blur(10px);
-  pointer-events: auto;
+  pointer-events: auto; cursor: pointer;
 }
+.notify-overlay.show.vollbild[data-stufe="stoerung"] { background: rgba(26, 4, 4, 0.9); }
 .notify-overlay.show.leiste { pointer-events: none; }
 .notify-overlay.show.leiste .notify-box { pointer-events: auto; cursor: pointer; }
 
 .notify-box {
-  position: fixed; overflow: hidden;
-  border-radius: 26px;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  position: fixed; overflow: hidden; box-sizing: border-box;
+  border-radius: 30px;
+  background: var(--notify-flaeche);
+  border: 1px solid color-mix(in srgb, var(--kachel-akzent) 42%, transparent);
   backdrop-filter: blur(20px) saturate(150%);
   box-shadow: 0 2vh 6vh rgba(0, 0, 0, 0.55);
   display: flex; flex-direction: column;
+  color: var(--text);
   transition:
     left 0.85s cubic-bezier(0.3, 0.9, 0.25, 1),
     top 0.85s cubic-bezier(0.3, 0.9, 0.25, 1),
@@ -1450,49 +1465,116 @@ body.status-an .unterleiste:empty { flex: 0 0 0; padding: 0; }
     border-radius 0.85s ease,
     box-shadow 0.85s ease;
 }
-.notify-overlay.vollbild .notify-box { padding: 4vh 5vh; }
+/* Der Farbbalken der Stufe: oben im Vollbild, links in der Leiste. */
+.notify-overlay.vollbild .notify-box { padding: 4.4vh 5vw 3vh; border-top: 1.1vh solid var(--kachel-akzent); }
 .notify-overlay.leiste .notify-box {
-  padding: 0 2.4vh;
+  padding: 0 2.4vh 0 2vh;
   border-radius: 22px;
-  flex-direction: row; align-items: center;
+  flex-direction: row; align-items: center; gap: 1.6vh;
   box-shadow: 0 0.8vh 2.4vh rgba(0, 0, 0, 0.4);
-  border-color: color-mix(in srgb, var(--kachel-akzent) 38%, transparent);
+  border-left: 1vh solid var(--kachel-akzent);
 }
 
-/* Kopfzeile: im Vollbild darueber, in der Leiste ein kurzes Etikett davor. */
-.notify-kopf {
-  font-size: clamp(1.1vh, 1.6vh, 2vh); font-weight: 600;
-  letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--kachel-akzent, rgba(255,255,255,0.7));
-  margin-bottom: 1.6vh;
-  transition: margin 0.6s ease;
-  flex: 0 0 auto; white-space: nowrap;
+/* --- Kopf: Zeichen, Art der Ankuendigung, seit wann ---------------------------------------- */
+.notify-kopf { display: flex; align-items: center; gap: 2vh; flex: 0 0 auto; min-width: 0; }
+.notify-zeichen { flex: 0 0 auto; width: 7vh; height: 7vh; color: var(--kachel-akzent);
+  transition: width 0.6s ease, height 0.6s ease; }
+.notify-zeichen svg { width: 100%; height: 100%; display: block; }
+.notify-titel {
+  font-size: 3.6vh; font-weight: 700;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--kachel-akzent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: font-size 0.6s ease;
 }
-.notify-overlay.leiste .notify-kopf { margin-bottom: 0; margin-right: 1.6vh; }
-.notify-overlay { --kachel-akzent: #f6c85a; }
+.notify-zeit { margin-left: auto; flex: 0 0 auto; font-size: 2.3vh; white-space: nowrap;
+  color: color-mix(in srgb, var(--text) 62%, transparent); font-variant-numeric: tabular-nums; }
+.notify-overlay.leiste .notify-kopf { gap: 1.2vh; }
+.notify-overlay.leiste .notify-zeichen { width: 3.6vh; height: 3.6vh; }
+.notify-overlay.leiste .notify-titel { font-size: clamp(1.1vh, 1.7vh, 2.1vh); letter-spacing: 0.14em; }
+.notify-overlay.leiste .notify-zeit,
+.notify-overlay.leiste .notify-fuss { display: none; }
 
 /* Voller Text und Kurzfassung tauschen die Plaetze. */
 .notify-overlay.vollbild .notify-kurz { display: none; }
 .notify-overlay.leiste .notify-text { display: none; }
 
+/* Der Text fuellt, was zwischen Kopf und Fuss bleibt. Die Schriftgroesse setzt
+   notifyEinpassen() in Pixeln; die Zahl hier gilt nur, bis gemessen ist.
+   `safe center`: Ein Text, der trotz kleinster Schrift nicht passt, beginnt oben und laesst
+   sich rollen -- mittig gesetzt waere sein Anfang oberhalb des Kastens und unerreichbar. */
 .notify-overlay .notify-text {
-  color: rgba(255, 255, 255, 0.92);
-  font-size: clamp(1.8vh, 3vh, 4.4vh); line-height: 1.45;
-  font-weight: 300; text-align: left;
+  flex: 1 1 auto; min-height: 0; margin: 2.2vh 0 1.6vh;
+  display: flex; flex-direction: column; justify-content: safe center;
+  overflow-y: auto; overflow-x: hidden;
+  color: var(--text);
+  font-size: 5vh; line-height: 1.3; font-weight: 400; text-align: left;
   white-space: normal;   /* markdown() liefert fertige Absaetze -- pre-line doppelt sie */
-  text-shadow: none;
-  max-width: none;
-  overflow-y: auto; flex: 1 1 auto; min-height: 0;
+  overflow-wrap: break-word;
+  text-shadow: none; max-width: none;
 }
+/* Ein kurzer Satz steht mittig wie ein Plakat; Absaetze und Listen liest man linksbuendig. */
+.notify-overlay[data-form="kurz"] .notify-text { text-align: center; font-weight: 600; line-height: 1.2; }
+.notify-box .as-text strong { color: inherit; font-weight: 700; }
+.notify-box .as-text h2, .notify-box .as-text h3 { font-weight: 700; color: var(--kachel-akzent); }
+
+/* Im Vollbild unten: wie viele noch warten, und dass Antippen "gelesen" heisst. */
+.notify-fuss { flex: 0 0 auto; text-align: center; font-size: 2.2vh;
+  color: color-mix(in srgb, var(--text) 50%, transparent); }
+.notify-mehr {
+  flex: 0 0 auto; align-self: center; white-space: nowrap;
+  font-size: 2vh; font-weight: 700; padding: 0.5vh 1.6vh; border-radius: 999px; margin-bottom: 1vh;
+  color: var(--kachel-akzent);
+  border: 2px solid color-mix(in srgb, var(--kachel-akzent) 55%, transparent);
+}
+.notify-overlay.leiste .notify-mehr { margin: 0; font-size: 1.7vh; padding: 0.3vh 1.2vh; }
 
 /* In der Leiste: eine Zeile, abgeschnitten statt umgebrochen. Mehr passt dort nicht, und
    drei angerissene Zeilen sind schlechter lesbar als eine ganze. */
 .notify-kurz {
-  font-size: clamp(1.2vh, 2vh, 2.8vh); font-weight: 400;
-  color: rgba(255, 255, 255, 0.92);
+  font-size: clamp(1.4vh, 2.6vh, 3.2vh); font-weight: 500;
+  color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   flex: 1 1 auto; min-width: 0;
 }
+
+/* --- Kommen und Gehen ----------------------------------------------------------------------
+   Gewuenscht am 2026-12-07: "wenn die Ankuendigung wieder weggeht, soll es eine Animation
+   geben, nicht einfach zack weg". Beide Richtungen laufen nur ueber transform und opacity.
+
+   Der Abgang bleibt mit `forwards` am Ende stehen -- und die HUELLE wird danach ausgeblendet
+   (notifyAbgang in dashboard.html, 700 ms): Ein Teil, das sich selbst wegbewegt hat, raeumt
+   sich nicht selbst weg. Die Dauer hier und NOTIFY_ABGANG_MS dort gehoeren zusammen; ein Test
+   vergleicht sie. */
+.notify-overlay.kommt .notify-box { animation: notify-kommt 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.notify-overlay.kommt.leiste .notify-box { animation-name: notify-kommt-leiste; }
+@keyframes notify-kommt { from { opacity: 0; transform: translateY(5vh) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes notify-kommt-leiste { from { opacity: 0; transform: translateY(130%); } to { opacity: 1; transform: none; } }
+
+.notify-overlay.geht { background: rgba(6, 6, 12, 0) !important; backdrop-filter: none !important; pointer-events: none !important; }
+.notify-overlay.geht .notify-box { pointer-events: none !important;
+  animation: notify-geht 0.65s cubic-bezier(0.5, 0, 0.8, 0.4) forwards; }
+.notify-overlay.geht.leiste .notify-box { animation-name: notify-geht-leiste; }
+/* Im Vollbild: Der Kasten sinkt und wird kleiner, als legte man ein Blatt weg. */
+@keyframes notify-geht { to { opacity: 0; transform: translateY(6vh) scale(0.86); } }
+/* In der Leiste: Die Zeile rutscht nach unten aus dem Bild, die Uhr kommt dahinter hervor. */
+@keyframes notify-geht-leiste { to { opacity: 0; transform: translateY(140%); } }
+
+/* Die Stoerung meldet sich beim Erscheinen dreimal mit einem Ring -- das Auge findet eine
+   Bewegung am Rand des Blickfelds, einen Farbwechsel nicht. Ein eigenes Element (nur opacity
+   und transform), kein animierter Schatten am Kasten. Wichtig einmal, Information gar nicht. */
+.notify-box::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 0.6vh solid var(--kachel-akzent); opacity: 0;
+}
+.notify-overlay.kommt[data-stufe="stoerung"] .notify-box::after { animation: notify-ring 0.75s ease-out 0.15s 3; }
+.notify-overlay.kommt[data-stufe="wichtig"] .notify-box::after { animation: notify-ring 0.75s ease-out 0.15s 1; }
+@keyframes notify-ring { from { opacity: 0.95; transform: scale(1); } to { opacity: 0; transform: scale(1.035); } }
+
+/* Die unsichtbare Kopie, an der notifyEinpassen() misst. Nie zu sehen, nie bewegt. */
+.notify-mess { visibility: hidden !important; pointer-events: none !important; z-index: -1 !important;
+  transition: none !important; background: none !important; backdrop-filter: none !important; }
+.notify-mess *, .notify-mess .notify-box { transition: none !important; animation: none !important; }
 
 /* Solange die Ankuendigung in der Leiste steht, weicht die Karte darin. Zwei Dinge
    uebereinander waeren beides unlesbar. */
@@ -1502,6 +1584,8 @@ body.ankuendigung-in-leiste .unterleiste > .card {
 
 @media (prefers-reduced-motion: reduce) {
   .notify-overlay, .notify-box, .notify-kopf, .notify-text, .notify-kurz { transition: none; }
+  .notify-overlay.kommt .notify-box, .notify-box::after { animation: none !important; }
+  .notify-overlay.geht .notify-box { animation-duration: 0.01s; }
 }
 
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none;
@@ -1742,7 +1826,6 @@ body.ankuendigung-in-leiste .unterleiste > .card {
 .card { transition: transform .18s ease, box-shadow .25s ease, background .3s ease; }
 .card:active { transform: scale(.985); }
 .icon-btn, .gate-btn, button { transition: transform .15s ease, background .25s ease, opacity .25s ease; }
-.notify-overlay { transition: opacity .5s ease; }
 
 /* Klimakarte: Betriebsarten und Voreinstellungen */
 .climate-modes { display: flex; flex-wrap: wrap; gap: .5vh; justify-content: stretch; margin-top: .6vh; }
@@ -2070,12 +2153,11 @@ body.light-theme .card .controls.slider-row input[type="range"]::-webkit-slider-
 }
 
 /* Ankuendigung: Der Text stand fest auf Weiss, die Flaeche war fuer Dunkel gemischt. */
-body.light-theme .notify-overlay.show.vollbild { background: rgba(236, 234, 242, 0.88); }
-body.light-theme .notify-box {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(58, 48, 82, 0.14);
-  box-shadow: 0 2vh 5vh rgba(40, 34, 58, 0.20);
-}
+body.light-theme .notify-overlay.show.vollbild { background: rgba(236, 234, 242, 0.9); }
+body.light-theme .notify-overlay.show.vollbild[data-stufe="stoerung"] { background: rgba(250, 226, 222, 0.92); }
+body.light-theme .notify-overlay { --notify-flaeche: rgba(255, 255, 255, 0.78); }
+body.light-theme .notify-overlay[data-stufe="stoerung"] { --notify-flaeche: rgba(255, 236, 232, 0.9); }
+body.light-theme .notify-box { box-shadow: 0 2vh 5vh rgba(40, 34, 58, 0.20); }
 /* Das Blau der Wechsel-Karte war fuer dunkles Glas gewaehlt und auf hellem Grund kaum noch
    zu sehen -- ausgerechnet bei der Karte, deren ganzer Zweck es ist, aufzufallen. */
 body.light-theme .card.type-navigate { --kachel-akzent: #2d5bd0; }
@@ -2087,14 +2169,16 @@ body.light-theme .akku-warnung { --kachel-akzent: #b06000; }
 body.light-theme .akku-warnung.kritisch { --kachel-akzent: #c22a2a; }
 body.light-theme .akku-warnung .akku-text span { color: rgba(23, 21, 29, 0.66); }
 
-body.light-theme .notify-overlay { --kachel-akzent: #b8791a; }
-body.light-theme .notify-overlay .notify-text,
-body.light-theme .notify-kurz { color: rgba(23, 21, 29, 0.92); }
+/* Die Akzente der drei Stufen waren fuer dunkles Glas gewaehlt -- auf hellem Grund die
+   dunkleren Gegenstuecke. */
+body.light-theme .notify-overlay { --kachel-akzent: #2d5bd0; }
+body.light-theme .notify-overlay[data-stufe="wichtig"] { --kachel-akzent: #a86a08; }
+body.light-theme .notify-overlay[data-stufe="stoerung"] { --kachel-akzent: #c22a2a; }
 /* NUR in der Ankuendigungsbox. In der Vorlage lag .as-text auch auf einer Flaeche mit FEST
    dunklem Hintergrund, und eine pauschale Regel fuers helle Design machte die Fettschrift
    dort dunkel auf dunkel. Wer .as-text an einer weiteren Stelle verwendet, muss das
    mitbedenken: Die Klasse traegt Markdown-Regeln, keine Farbannahmen. */
-body.light-theme .notify-box .as-text strong { color: #17151d; }
+body.light-theme .notify-box .as-text strong { color: inherit; }
 
 /* Das Foto-Etikett und die Karten auf einem Foto bleiben bewusst hell: Darunter liegt ein
    Bild, kein Theme -- und ueber einem Urlaubsfoto ist dunkle Schrift schlechter lesbar. */
