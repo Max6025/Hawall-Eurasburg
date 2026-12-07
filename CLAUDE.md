@@ -70,6 +70,50 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Ankündigungen haben drei STUFEN, und jede tut etwas anderes (seit 1.0.59).** Gewünscht am
+  2026-12-07: verschiedene Arten, jeder Textsensor einer zugeordnet, je Art eigenes Aussehen und
+  eigener Ablauf, Bewegung beim Verschwinden, der große Bildschirm ausgenutzt — und
+  **ausschließlich aus Home Assistant**, nie über die Wand verschickt.
+  | Stufe | im Bildschirmschoner | Ton |
+  |---|---|---|
+  | Information | wartet — erscheint erst nach dem Antippen der Wand | nein |
+  | Wichtig | steht unten als Zeile; groß erst nach dem Antippen | nein |
+  | Störung | sofort groß, auch über dem Schoner, volle Helligkeit | einmal beim Erscheinen |
+
+  Was daran hängt:
+  1. **Die Entscheidung ist eine reine Funktion** (`renderer/shared/ankuendigung.js`, `plan()`):
+     rein die aktiven Texte, was schon groß gezeigt wurde (`gezeigt`), ob der Schoner liegt und
+     was gerade groß dasteht — raus `{ vollbild, leiste, weitere }`. `dashboard.html` zeigt nur.
+     `applyNotify()` läuft bei jedem Abruf **und** beim Hinlegen und Aufwecken des Schoners;
+     ohne das bliebe eine Information über ihm stehen, und was gewartet hat, käme nie.
+  2. **Es ist EIN Kasten.** Mehrere Ankündigungen erscheinen nacheinander groß (die dringendste
+     zuerst), in der Zeile steht die dringendste mit „+2“. Eine Störung verdrängt, was gerade
+     groß dasteht; das Verdrängte kommt danach wieder. Antippen im Vollbild heißt „gelesen“,
+     Antippen der Zeile zeigt alles noch einmal — **ohne zweiten Ton** (`getoent`).
+  3. **Der Text wird eingepasst** (`notifyEinpassen()`): gemessen an einer unsichtbaren KOPIE in
+     Endgröße, weil der echte Kasten in dem Moment noch aus der Leiste herauswächst. Die vier
+     Zahlen der Vollbild-Lage stehen deshalb in `notifyGeometrie()` und dort — ein Test
+     vergleicht sie. Kurzer Satz mittig (`form() === 'kurz'`), Absätze und Listen linksbündig.
+     Ein `input_text` fasst in Home Assistant höchstens 255 Zeichen.
+  4. **Der Abgang ist eine Bewegung** (`.geht`, 0,65 s), und die Hülle wird erst danach
+     ausgeblendet (`NOTIFY_ABGANG_MS`). Beide Zahlen gehören zusammen (Test). Kein Ton.
+  5. **Der Warnton ist kein neuer Klang**, sondern das dringende Motiv der Akkuwarnung
+     (`ankuendigungsTonSpielen()` → `motivSpielen()`). Nachts (Panel aus) nur mit
+     `notifyTonNachts`. **Ich kann ihn nicht hören** — geprüft ist nur, dass er ausgelöst wird.
+  6. **Eine Ankündigung geht bei liegendem Schoner durch den vollen Abruf** (`refresh()`), nicht
+     nur durch das Nachziehen der Schonerkarten — sonst käme eine Störung erst mit dem nächsten
+     Abruftakt.
+  7. **Zuordnung:** `config.ankuendigungen` = `[{ entity, stufe, titel }]`, geprüft von
+     `AnkuendigungModul.liste()` in Anzeige, Server und Einstellungsseite. Die EINE Entität von
+     früher (`notifyEntity`) wird als Information übernommen; eine gespeicherte LEERE Liste
+     bleibt leer (sonst käme die alte Entität nach dem Entfernen zurück).
+  8. **Zu Weihnachten ist der Kasten deckend** (Blau, Gold, Rot mit Zuckergussrand) — Glas mit
+     heller Schrift wäre in der Zeile vor dem Taghimmel nicht zu lesen.
+
+  Ausprobieren: Einstellungen → Ankündigungen → „Auf der Wand ausprobieren“ je Stufe
+  (`POST /api/anzeige/ankuendigung-probe`, 20 s, nimmt nur die Stufe an und geht nicht an Home
+  Assistant). In der Vorschau: `notifyProbeZeigen('stoerung')` in der Konsole von `/live`.
+
 - **Die Statusseite zeigt auf Knopfdruck einen QR-Code zur Einrichtung (seit 1.0.58).**
   Gewünscht am 2026-12-06. Knopf unten rechts (`.st-einrichten`, abschaltbar über
   `einrichtenKnopf`), Fenster `#qrHuelle`, Code aus `renderer/shared/qr.js` — selbst
@@ -1073,7 +1117,8 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   `pageBgGradientLight` und `cardShadowLight`. Alles, was über `color-mix(… var(--text) …)`
   gerechnet ist, kippt von allein mit und braucht keine Sonderregel — feste `rgba(255,255,255,…)`
   brauchen immer eine. Ansehen mit `.scratch/karten-design/vorschau.html?hell`.
-- **Die Ankündigung hat zwei Zustände und einen Weg dazwischen.** Vollbild (auffällig,
+- **Die Ankündigung hat zwei Lagen und einen Weg dazwischen** (seit 1.0.59 außerdem drei
+  Stufen — siehe ganz oben in dieser Liste). Vollbild (auffällig,
   Hintergrund abgedunkelt, Dashboard gesperrt) und Leiste (eine Zeile unten, Dashboard wieder
   bedienbar, die Karte dort weicht). Die Lage der Box wird in **Pixeln aus der echten
   Geometrie** gesetzt — gemessen an der Karte in der Unterleiste, nicht an der Leiste selbst,
@@ -1086,8 +1131,8 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   ausblendet, schaltet `opacity` **und** `visibility` am Container; Teile, die sich selbst
   eingeblendet haben, blenden sich nicht von selbst wieder aus.
 - **Wer etwas über allem anzeigt, muss die Stapelhöhen kennen.** Der Bildschirmschoner liegt
-  auf `z-index: 9990`, die Ankündigungs-Box auf 9998 — sie gewinnt bewusst, eine Nachricht ist
-  dringender als eine Ruhefläche. In der Vorlage lag die Box auf 80 und war damit während
+  auf `z-index: 9990`, die Ankündigungs-Box auf 9998 — sie KANN also über ihm stehen. Ob sie
+  es tut, entscheidet seit 1.0.59 die Stufe (`plan()`), nicht die Stapelhöhe. In der Vorlage lag die Box auf 80 und war damit während
   jedes Termins vollständig zugedeckt: Sie funktionierte, nur sah sie niemand. Das ist hier
   besonders leicht zu wiederholen, weil der Schoner die meiste Zeit liegt.
 - **„Leer" ist mehr als leer.** Home Assistant liefert `unknown`/`unavailable`, Menschen
@@ -1830,7 +1875,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-763 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+781 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
