@@ -80,8 +80,14 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   1. **`control/anzeigewaechter.js`** entscheidet (reine Funktion, `pruefen()`), `main.js`
      (`anzeigeBewachen()`) führt aus. Das Dashboard schickt alle 5 s ein Lebenszeichen
      (`wallApi.lebenszeichen`) samt „seitdem wurde ein Bild gezeichnet“. 45 s stumm → Renderer
-     beenden und neu laden; 90 s ohne Bild → neu laden, dann beenden; drei Versuche in 10 min
-     ohne Erfolg → App-Neustart, höchstens einer je 30 min (`anzeigeWaechterNeustart` im Speicher).
+     beenden und neu laden; 90 s ohne Bild → neu laden, dann beenden. Meldet sich die Seite danach
+     nicht binnen 25 s, der nächste Versuch; nach zwei Versuchen → App-Neustart, höchstens einer je
+     30 min (`anzeigeWaechterNeustart` im Speicher), dazwischen alle 5 min ein Versuch.
+     **Der Renderer wird mit `process.kill(pid)` beendet, nicht nur mit
+     `forcefullyCrashRenderer()`:** Im ersten Gerätetest (1.0.62, Renderer per `NtSuspendProcess`
+     angehalten) blieb danach ein Fenster ohne Prozess und ohne Seite zurück, zweimal
+     hintereinander — erst der App-Neustart nach drei Minuten half. Der dauert am Gerät eine
+     Sekunde und ist der Schritt, der bewiesen funktioniert.
   2. **Kein Hänger ist:** ausgeschaltetes Panel und laufende Wartung (kein Bild erwartet), eine
      Lücke im eigenen Takt (Gerät schlief), andere Seiten als das Dashboard, die Frist nach dem
      Laden. Wer hier etwas ändert: Ein Wächter, der die Wand grundlos neu lädt, ist schlimmer als

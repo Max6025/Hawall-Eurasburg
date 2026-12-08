@@ -31,11 +31,15 @@
  *
  *   1. ohneBild: Seite neu laden. stumm: Renderer beenden (eine haengende Seite nimmt kein
  *      Neuladen an) -- main.js laedt danach neu.
- *   2. Hilft das VERSUCHE-mal innerhalb von FENSTER_MS nicht: die ganze App neu starten. Das
- *      erneuert auch den Grafikprozess.
+ *   2. Nach einem Eingriff muss sich die Seite binnen NACHFRIST_MS melden. Hilft es
+ *      VERSUCHE-mal innerhalb von FENSTER_MS nicht: die ganze App neu starten. Das erneuert auch
+ *      den Grafikprozess, dauert am Geraet eine Sekunde und hat am 2026-12-08 als Einziges
+ *      geholfen, als der Renderer angehalten war.
  *   3. Hoechstens ein App-Neustart je NEUSTART_SPERRE_MS -- sonst startet ein Geraet, bei dem
  *      etwas grundsaetzlich nicht stimmt, in Dauerschleife neu, und dann ist auch die
- *      Weboberflaeche nie lange genug da, um nachzusehen.
+ *      Weboberflaeche nie lange genug da, um nachzusehen. Solange die Sperre gilt, wird die
+ *      Seite nur noch alle RUHE_MS angefasst: Ist das Geraet ueberlastet (2026-12-05: 327
+ *      PowerShell-Prozesse), macht staendiges Neuladen es schlimmer.
  *
  * WAS ER NICHT FUER EINEN HAENGER HAELT
  *
@@ -55,8 +59,10 @@ const STILLE_MS = 45000;              // so lange ohne Lebenszeichen: die Seite 
 const OHNE_BILD_MS = 90000;           // so lange Lebenszeichen ohne Bild: es wird nicht gezeichnet
 const LUECKE_MS = 20000;              // groessere Luecke im eigenen Takt: das Geraet stand
 const FENSTER_MS = 10 * 60000;        // in diesem Zeitraum zaehlen die Versuche zusammen
-const VERSUCHE = 3;                   // so viele Versuche mit der Seite, dann die ganze App
+const VERSUCHE = 2;                   // so viele Versuche mit der Seite, dann die ganze App
+const NACHFRIST_MS = 25000;           // so schnell muss sich die Seite nach einem Eingriff melden
 const NEUSTART_SPERRE_MS = 30 * 60000;
+const RUHE_MS = 5 * 60000;            // Abstand der Versuche, solange der App-Neustart gesperrt ist
 
 class AnzeigeWaechter {
   /**
@@ -130,6 +136,10 @@ class AnzeigeWaechter {
       tun = 'neuStarten';
       this.letzterNeustart = jetzt;
       this.versuche = [];
+    } else if (this.versuche.length >= VERSUCHE && jetzt - this.versuche[this.versuche.length - 1] < RUHE_MS) {
+      // Die Seite kommt nicht, und die App darf noch nicht wieder neu starten: abwarten statt
+      // im Halbminutentakt neu zu laden.
+      return NICHTS;
     } else {
       // Beim ersten Mal ohne Bild genuegt oft ein Neuladen. Bleibt es dabei, oder antwortet die
       // Seite gar nicht, wird der Renderer beendet -- eine haengende Seite laedt nicht neu.
@@ -138,11 +148,12 @@ class AnzeigeWaechter {
     }
     this.eingriffe += 1;
     this.letzterEingriff = { wann: jetzt, befund, tun };
-    // Nach dem Eingriff die volle Frist: Die Seite braucht Zeit, um wieder zu kommen -- und
-    // kommt sie nicht, greift der Waechter nach derselben Frist erneut ein, statt fuer immer auf
-    // ein "fertig geladen" zu warten, das nie eintrifft.
-    this.letztesZeichen = jetzt;
-    this.letztesBild = jetzt;
+    // Nach dem Eingriff eine kurze Nachfrist: Die Seite braucht ein paar Sekunden, um wieder zu
+    // kommen. Kommt sie nicht, greift der Waechter nach NACHFRIST_MS erneut ein, statt auf ein
+    // "fertig geladen" zu warten, das nie eintrifft. (Kommt sie, setzt seiteGeladen() die volle
+    // Frist.)
+    this.letztesZeichen = jetzt - (STILLE_MS - NACHFRIST_MS);
+    this.letztesBild = jetzt - (OHNE_BILD_MS - NACHFRIST_MS);
     return { tun, befund };
   }
 
@@ -167,16 +178,16 @@ class AnzeigeWaechter {
 /** Was im Protokoll steht -- an EINER Stelle, damit Protokoll und Statusseite dasselbe sagen. */
 function beschreibung(e) {
   const befund = {
-    stumm: `Die Anzeige antwortet seit ${Math.round(STILLE_MS / 1000)} Sekunden nicht mehr`,
-    ohneBild: `Die Anzeige lebt, zeichnet aber seit ${Math.round(OHNE_BILD_MS / 1000)} Sekunden kein Bild`,
+    stumm: 'Die Anzeige antwortet nicht mehr',
+    ohneBild: 'Die Anzeige lebt, zeichnet aber kein Bild mehr',
     abgestuerzt: 'Der Prozess der Anzeige ist abgestuerzt'
   }[e.befund] || 'Die Anzeige haengt';
   const tun = {
     neuLaden: 'sie wird neu geladen',
     beenden: 'ihr Prozess wird beendet und neu gestartet',
-    neuStarten: 'mehrere Versuche haben nicht geholfen, die App startet neu'
+    neuStarten: 'die Versuche mit der Seite haben nicht geholfen, die App startet neu'
   }[e.tun] || '';
   return befund + (tun ? ' -- ' + tun + '.' : '.');
 }
 
-module.exports = { AnzeigeWaechter, beschreibung, TAKT_MS, STILLE_MS, OHNE_BILD_MS, LUECKE_MS, FENSTER_MS, VERSUCHE, NEUSTART_SPERRE_MS };
+module.exports = { AnzeigeWaechter, beschreibung, TAKT_MS, STILLE_MS, OHNE_BILD_MS, LUECKE_MS, FENSTER_MS, VERSUCHE, NACHFRIST_MS, NEUSTART_SPERRE_MS, RUHE_MS };

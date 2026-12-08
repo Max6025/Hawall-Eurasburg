@@ -560,7 +560,14 @@ function anzeigeBewachen(fenster) {
         loadCurrentView();
       } else if (e.tun === 'beenden') {
         anzeigeWaechter.selbstBeendet = true;
-        wc.forcefullyCrashRenderer();
+        // Den Prozess DIREKT beenden. `forcefullyCrashRenderer()` allein hat am 2026-12-08 am
+        // Geraet nicht gereicht: Bei einem angehaltenen Renderer blieb das Fenster ohne Prozess
+        // und ohne Seite, bis der App-Neustart half. TerminateProcess wirkt auch auf einen
+        // Prozess, der keinen einzigen Befehl mehr ausfuehrt.
+        const pid = wc.getOSProcessId();
+        let beendet = false;
+        try { if (pid) { process.kill(pid); beendet = true; } } catch (err) { /* schon weg */ }
+        if (!beendet) wc.forcefullyCrashRenderer();
         // Kommt das Ereignis `render-process-gone` nicht (der Prozess war schon weg), laedt
         // niemand neu -- deshalb hier noch einmal, spaet genug, dass es das Ereignis nicht
         // ueberholt.

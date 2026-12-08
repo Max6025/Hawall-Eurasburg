@@ -48,33 +48,42 @@ test('Kommt kein Lebenszeichen mehr, wird der Prozess der Anzeige beendet -- nac
 });
 
 test('Lebt die Seite, zeichnet aber nicht, wird erst neu geladen, dann der Prozess beendet', () => {
+  const T0 = 500 * 3600 * S;
   const w = new W.AnzeigeWaechter();
-  w.seiteGeladen(true, 0);
+  w.seiteGeladen(true, T0);
   // So stand am 2026-11-28 das letzte Bild an der Wand, waehrend die App Toene spielte.
-  const e = lauf(w, 0, 300 * S, () => ({ bild: false, sichtbar: true }));
-  assert.deepStrictEqual(e.map(x => x.tun), ['neuLaden', 'beenden', 'beenden']);
-  assert.deepStrictEqual(e.map(x => x.befund), ['ohneBild', 'ohneBild', 'ohneBild']);
-  assert.strictEqual(e[0].t > W.OHNE_BILD_MS, true);
+  const e = lauf(w, T0, T0 + 300 * S, () => ({ bild: false, sichtbar: true }));
+  assert.deepStrictEqual(e.slice(0, 3).map(x => x.tun), ['neuLaden', 'beenden', 'neuStarten']);
+  assert.strictEqual(e.every(x => x.befund === 'ohneBild'), true);
+  assert.strictEqual(e[0].t - T0 > W.OHNE_BILD_MS, true);
   // Haelt sich die Seite selbst fuer versteckt, zaehlt ein durchgerutschtes Bild nicht.
   const v = new W.AnzeigeWaechter();
   v.seiteGeladen(true, 0);
   assert.strictEqual(lauf(v, 0, 120 * S, () => ({ bild: true, sichtbar: false }))[0].befund, 'ohneBild');
 });
 
-test('Helfen drei Versuche nicht, startet die App neu -- aber hoechstens einmal in 30 Minuten', () => {
+test('Helfen zwei Versuche nicht, startet die App neu -- schnell, aber hoechstens einmal in 30 Minuten', () => {
   // Eine echte Uhrzeit als Anfang: Gegen "nie neu gestartet" (0) ist die Sperre laengst vorbei.
   const T0 = 500 * 3600 * S;
   const w = new W.AnzeigeWaechter();
   w.seiteGeladen(true, T0);
   const e = lauf(w, T0, T0 + 45 * 60 * S, null);
+  // Zwei Versuche mit der Seite, dann die App.
+  assert.deepStrictEqual(e.slice(0, 3).map(x => x.tun), ['beenden', 'beenden', 'neuStarten']);
+  // Vom Beginn des Haengers bis zum Neustart der App vergehen keine zwei Minuten: 45 s bis zum
+  // ersten Eingriff, dann je eine Nachfrist. Am 2026-12-08 waren es mit drei vollen Fristen drei.
+  assert.strictEqual(e[1].t - e[0].t <= W.NACHFRIST_MS + W.TAKT_MS, true);
+  assert.strictEqual(e[2].t - T0 <= W.STILLE_MS + 2 * W.NACHFRIST_MS + 3 * W.TAKT_MS, true);
+  assert.strictEqual(e[2].t - T0 < 120 * S, true);
+  // In 45 Minuten Dauerausfall: zwei Neustarts, nicht einer je Minute.
   const neustarts = e.filter(x => x.tun === 'neuStarten');
-  // Drei Versuche mit der Seite, dann die App.
-  assert.deepStrictEqual(e.slice(0, 4).map(x => x.tun), ['beenden', 'beenden', 'beenden', 'neuStarten']);
-  // In 45 Minuten Dauerausfall: zwei Neustarts, nicht einer je Minute. Dazwischen wird weiter
-  // die Seite versucht -- aufgegeben wird nie.
   assert.strictEqual(neustarts.length, 2);
   assert.strictEqual(neustarts[1].t - neustarts[0].t > W.NEUSTART_SPERRE_MS, true);
-  assert.strictEqual(e.filter(x => x.tun === 'beenden').length > 10, true);
+  // Solange die App nicht neu starten darf, wird die Seite weiter versucht -- aber mit Abstand,
+  // nicht im Halbminutentakt: Ein ueberlastetes Geraet macht staendiges Neuladen schlimmer.
+  const dazwischen = e.filter(x => x.tun === 'beenden' && x.t > neustarts[0].t && x.t < neustarts[1].t);
+  assert.strictEqual(dazwischen.length >= 4, true, 'aufgegeben wird nie');
+  assert.strictEqual(dazwischen.length <= 9, true, 'aber auch nicht gehaemmert');
   // Die Sperre ueberlebt den Neustart, wenn main.js den Zeitpunkt mitgibt.
   const nach = new W.AnzeigeWaechter({ letzterNeustart: T0 });
   nach.seiteGeladen(true, T0 + 60 * S);
@@ -127,13 +136,21 @@ test('Kein Haenger: ausgeschaltetes Panel, eine Luecke im eigenen Takt, andere S
   assert.deepStrictEqual(lauf(w, 1000 * S, 1000 * S + W.STILLE_MS - W.TAKT_MS, null), []);
 });
 
-test('Nach einem Eingriff gibt es die volle Frist -- und danach den naechsten, nicht Stillstand', () => {
-  const w = new W.AnzeigeWaechter();
+test('Nach einem Eingriff: Kommt die Seite wieder, ist Ruhe -- kommt sie nicht, geht es weiter', () => {
+  // Sie kommt wieder (main.js meldet "fertig geladen", die Lebenszeichen laufen): kein zweiter Eingriff.
+  let w = new W.AnzeigeWaechter();
+  w.seiteGeladen(true, 0);
+  const erster = lauf(w, 0, 60 * S, null);
+  assert.strictEqual(erster.length, 1);
+  const t1 = erster[0].t;
+  w.seiteGeladen(true, t1 + 4 * S);
+  assert.deepStrictEqual(lauf(w, t1 + W.TAKT_MS, t1 + 3600 * S, GESUND), []);
+  // Sie kommt nie wieder (kein "fertig geladen"): Der Waechter wartet nicht ewig darauf.
+  w = new W.AnzeigeWaechter();
   w.seiteGeladen(true, 0);
   const e = lauf(w, 0, 150 * S, null);
-  // Die Seite kommt nie wieder (kein "fertig geladen"): Der Waechter wartet nicht ewig darauf.
-  assert.strictEqual(e.length, 3);
-  assert.strictEqual(e[1].t - e[0].t >= W.STILLE_MS, true);
+  assert.strictEqual(e.length >= 2, true);
+  assert.strictEqual(e[1].t - e[0].t >= W.NACHFRIST_MS, true);
 });
 
 test('Ein Absturz des Renderers wird vermerkt und die Seite neu geladen', () => {
@@ -150,6 +167,8 @@ test('Ein Absturz des Renderers wird vermerkt und die Seite neu geladen', () => 
   assert.match(bewachen, /wc\.on\('render-process-gone'/);
   assert.match(bewachen, /if \(grund === 'clean-exit'\) return;/);
   assert.match(bewachen, /loadCurrentView\(\)/);
+  // Direkt beenden -- forcefullyCrashRenderer() allein liess am Geraet ein Fenster ohne Seite zurueck.
+  assert.match(bewachen, /process\.kill\(pid\)/);
   assert.match(bewachen, /wc\.forcefullyCrashRenderer\(\)/);
   assert.match(bewachen, /wc\.on\('did-finish-load'/);
   // Waehrend einer Wartung wird kein Bild erwartet -- sonst naehme der Waechter dem, der an
@@ -201,6 +220,6 @@ test('Die Statusseite sagt, ob die Anzeige laeuft und ob der Waechter eingreifen
   // Ohne Auskunft (anderes Betriebssystem, Test) kein Posten.
   assert.strictEqual(pruefungen(GUT).pruefungen.some(e => e.schluessel === 'anzeige'), false);
   // Und was im Protokoll steht, ist ein Satz, den man ohne den Quelltext versteht.
-  assert.match(W.beschreibung({ befund: 'stumm', tun: 'beenden' }), /antwortet seit 45 Sekunden nicht mehr -- ihr Prozess wird beendet und neu gestartet\./);
-  assert.match(W.beschreibung({ befund: 'ohneBild', tun: 'neuLaden' }), /zeichnet aber seit 90 Sekunden kein Bild -- sie wird neu geladen\./);
+  assert.match(W.beschreibung({ befund: 'stumm', tun: 'beenden' }), /antwortet nicht mehr -- ihr Prozess wird beendet und neu gestartet\./);
+  assert.match(W.beschreibung({ befund: 'ohneBild', tun: 'neuLaden' }), /zeichnet aber kein Bild mehr -- sie wird neu geladen\./);
 });

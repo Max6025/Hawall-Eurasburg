@@ -20,15 +20,19 @@ if ($h -eq [IntPtr]::Zero) { 'Der Prozess liess sich nicht oeffnen.'; exit 1 }
 $e = [Hawall.Kern]::NtSuspendProcess($h)
 [void][Hawall.Kern]::CloseHandle($h)
 "{0} Renderer {1} angehalten (Ergebnis {2}). Warte auf den Waechter ..." -f (Get-Date).ToString('HH:mm:ss'), $alt, $e
-$ende = (Get-Date).AddSeconds(100)
+$start = Get-Date
+$ende = $start.AddSeconds(150)
+$altWeg = $false
 while ((Get-Date) -lt $ende) {
-  Start-Sleep -Seconds 5
-  $neu = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'Hawall Eurasburg.exe' -and $_.CommandLine -match '--type=renderer' } | Select-Object -First 1
-  $lebtAlt = [bool](Get-Process -Id $alt -ErrorAction SilentlyContinue)
-  if ($neu -and $neu.ProcessId -ne $alt -and -not $lebtAlt) {
-    "{0} Der alte Prozess ist weg, ein neuer Renderer laeuft ({1}). Der Waechter hat eingegriffen." -f (Get-Date).ToString('HH:mm:ss'), $neu.ProcessId
+  Start-Sleep -Seconds 3
+  $sek = [int]((Get-Date) - $start).TotalSeconds
+  $haupt = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'Hawall Eurasburg.exe' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1
+  $neu = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'Hawall Eurasburg.exe' -and $_.CommandLine -match '--type=renderer' -and $_.ProcessId -ne $alt } | Select-Object -First 1
+  if (-not $altWeg -and -not (Get-Process -Id $alt -ErrorAction SilentlyContinue)) { $altWeg = $true; "nach {0,3} s: der angehaltene Prozess ist beendet" -f $sek }
+  if ($neu) {
+    "nach {0,3} s: ein neuer Renderer laeuft ({1}); Hauptprozess gestartet {2}" -f $sek, $neu.ProcessId, $haupt.CreationDate.ToString('HH:mm:ss')
     exit 0
   }
 }
-"{0} Nach 100 Sekunden haengt der alte Prozess immer noch -- der Waechter hat NICHT eingegriffen." -f (Get-Date).ToString('HH:mm:ss')
+"Nach 150 Sekunden laeuft kein neuer Renderer -- der Waechter hat es NICHT behoben."
 exit 2
