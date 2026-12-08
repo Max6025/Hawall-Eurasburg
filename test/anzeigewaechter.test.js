@@ -97,11 +97,12 @@ test('Gegen Dauerschleifen: drei schnelle Neustarts, danach nur noch alle zehn M
   // Die ersten drei im Abstand der Frist, also binnen gut zwei Minuten ...
   assert.strictEqual(zeiten[2] - T0 < 170 * S, true);
   // ... danach mit Abstand: Der vierte wartet zehn Minuten, und in einer Stunde Dauerausfall
-  // sind es insgesamt keine zehn -- nie mehr als vier in einer halben Stunde.
+  // sind es insgesamt keine zehn -- in jeder halben Stunde hoechstens die drei schnellen und
+  // zwei mit Abstand.
   assert.strictEqual(zeiten[3] - zeiten[2] >= W.NEUSTART_RUHE_MS, true);
   assert.strictEqual(zeiten.length >= 6 && zeiten.length <= 9, true, 'Neustarts: ' + zeiten.length);
   for (const z of zeiten) {
-    assert.strictEqual(zeiten.filter(x => x >= z && x < z + W.NEUSTART_FENSTER_MS).length <= 4, true);
+    assert.strictEqual(zeiten.filter(x => x >= z && x < z + W.NEUSTART_FENSTER_MS).length <= 5, true);
   }
   // Unsinn im Speicher bringt ihn nicht aus dem Tritt.
   assert.deepStrictEqual(new W.AnzeigeWaechter({ neustarts: 'kaputt' }).neustarts, []);
