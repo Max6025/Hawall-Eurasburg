@@ -118,6 +118,14 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
      `AnkuendigungModul.liste()` in Anzeige, Server und Einstellungsseite. Die EINE Entität von
      früher (`notifyEntity`) wird als Information übernommen; eine gespeicherte LEERE Liste
      bleibt leer (sonst käme die alte Entität nach dem Entfernen zurück).
+  8a. **Der veränderliche Teil `[°…°]` (seit 1.0.61, gewünscht am 2026-12-08).** Was zwischen
+     `[°` und `°]` steht, darf sich ändern, ohne dass daraus eine neue Meldung wird:
+     „Abholung in [°3°] Tagen“ → „[°2°]“ tauscht nur den Text — kein neues Vollbild, keine neue
+     Frist, kein Ton, und „seit wann“ bleibt stehen (`seitBehalten()`). Angezeigt wird der
+     Inhalt, nicht die Klammer. Deshalb merken sich `gezeigt` und `getoent` die **Kennung**
+     (`kennung()`: Klammerinhalt geleert), nie den Wortlaut — wer dort wieder `a.text`
+     vergleicht, macht aus jedem Zählerschritt eine neue Meldung mit Ton. Die Anzeige
+     unterscheidet `neuerInhalt` (Text tauschen) von `neueMeldung` (neu auftreten).
   8. **Zu Weihnachten ist der Kasten deckend** (Blau, Gold, Rot mit Zuckergussrand) — Glas mit
      heller Schrift wäre in der Zeile vor dem Taghimmel nicht zu lesen.
 
@@ -1892,7 +1900,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-783 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+788 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
