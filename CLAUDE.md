@@ -70,6 +70,40 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Die Anzeige wird bewacht (seit 1.0.62) — und „hat es gehangen?“ steht jetzt irgendwo.**
+  Am 2026-12-08 abends fragte Max, ob sich das Panel aufgehängt hat. Zwanzig Sekunden später
+  lief alles (60 Bilder/s, Uhr aktuell, HA verbunden, kein Absturz, App seit dem Update
+  durchgelaufen) — aber ob die ANZEIGE zwischendurch gestanden hatte, ließ sich nicht sagen: Der
+  Hauptprozess und der Setup-Server laufen weiter, wenn der Renderer hängt, und es gab weder
+  Erkennung noch Abhilfe (kein `render-process-gone`-Hörer: ein Absturz hätte ein schwarzes
+  Fenster bis zum Neustart von Hand hinterlassen).
+  1. **`control/anzeigewaechter.js`** entscheidet (reine Funktion, `pruefen()`), `main.js`
+     (`anzeigeBewachen()`) führt aus. Das Dashboard schickt alle 5 s ein Lebenszeichen
+     (`wallApi.lebenszeichen`) samt „seitdem wurde ein Bild gezeichnet“. 45 s stumm → Renderer
+     beenden und neu laden; 90 s ohne Bild → neu laden, dann beenden; drei Versuche in 10 min
+     ohne Erfolg → App-Neustart, höchstens einer je 30 min (`anzeigeWaechterNeustart` im Speicher).
+  2. **Kein Hänger ist:** ausgeschaltetes Panel und laufende Wartung (kein Bild erwartet), eine
+     Lücke im eigenen Takt (Gerät schlief), andere Seiten als das Dashboard, die Frist nach dem
+     Laden. Wer hier etwas ändert: Ein Wächter, der die Wand grundlos neu lädt, ist schlimmer als
+     keiner.
+  3. **EIN `requestAnimationFrame` je Lebenszeichen, keine Dauerschleife** — die weckte den
+     Hauptstrang in jedem Bild.
+  4. **Nachsehen:** Statusseite, Posten „Anzeige“ (`/api/status/system`, Schlüssel `anzeige`),
+     und `panelsteuerung.log` („Die Anzeige antwortet seit 45 Sekunden nicht mehr …“).
+     **Nachstellen am Gerät** ohne eigene Route: den Renderer-Prozess per SSH anhalten
+     (`werkzeuge/anzeige-anhalten.ps1`, `NtSuspendProcess`) — nach rund 50 s muss die Wand von
+     selbst wieder da sein. Der Fall „lebt, zeichnet aber nicht“ ist nur als Logik getestet.
+  5. **Falsche Fährten von diesem Abend**, damit sie niemand noch einmal verfolgt:
+     - „Die Anzeige hält sich für verdeckt und zeichnet nicht mehr“ stand bis 1.0.61 bei JEDEM
+       Neuladen der Seite im Protokoll (Einstellungen gespeichert, Update) — der Browser meldet
+       beim Entladen kurz `hidden`. Zwölf Einträge, nie ein „zeichnet wieder“. Seit 1.0.62 wird
+       `hidden` erst nach 2 s gemeldet.
+     - `LiveKernelEvent 1a8/1b8` alle vier Stunden im Anwendungsprotokoll sind KEINE neuen
+       Grafikhänger: Windows meldet immer wieder dieselben alten Abbilder vom 2026-11-24.
+     - „Das Fenster wurde nach vorne zurückgeholt“ löst mein eigenes Bildschirmfoto
+       (`hawallfoto`) aus.
+     - Ereignis 37 (Prozessor von der Firmware begrenzt) kommt täglich und ist der Normalzustand
+       dieses Geräts; gemessen 60–80 % der Höchstfrequenz.
 - **Ankündigungen haben drei STUFEN, und jede tut etwas anderes (seit 1.0.59, Ablauf seit
   1.0.60).** Gewünscht am 2026-12-07: verschiedene Arten, jeder Textsensor einer zugeordnet, je
   Art eigenes Aussehen und eigener Ablauf, Bewegung beim Verschwinden, der große Bildschirm
@@ -1900,7 +1934,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-788 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+799 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
