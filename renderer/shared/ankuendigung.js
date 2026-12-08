@@ -8,13 +8,18 @@
 // Gewuenscht am 2026-12-07: verschiedene Arten, jede mit eigenem Aussehen und eigenem Ablauf,
 // und jeder Textsensor laesst sich einer Art zuordnen.
 //
-// DIE DREI STUFEN
+// DIE DREI STUFEN (so beschrieben am 2026-12-08, nachdem die erste Fassung danebenlag)
 //
-//   Information  still. Liegt der Bildschirmschoner, wartet sie -- sie erscheint erst, wenn
-//                jemand die Wand das naechste Mal antippt. Dann gross, danach in der Leiste.
-//   Wichtig      steht schon im Bildschirmschoner, unten als Zeile. Kein Ton. Gross wird sie
-//                beim naechsten Antippen.
-//   Stoerung     sofort gross, auch ueber dem Bildschirmschoner, mit Warnton.
+//   Stoerung     Sobald sie kommt: bildschirmfuellend, mit Warnton -- auf dem Dashboard UND ueber
+//                dem Bildschirmschoner. Nach einer einstellbaren Zahl Sekunden wandert sie von
+//                selbst in die Leiste unten und bleibt dort, bis der Sensor leer ist.
+//   Warnung      Liegt der Bildschirmschoner, steht sie dort NUR unten als Zeile, ohne Ton.
+//                Sobald jemand aufweckt, kommt sie gross -- und geht nach ihrer eigenen Zahl
+//                Sekunden in die Leiste.
+//   Information  Nie gross. Nur die Zeile unten -- auf dem Dashboard wie im Bildschirmschoner --,
+//                dauerhaft, bis der Sensor leer ist.
+//
+// Die Sekunden von Stoerung und Warnung sind getrennt einstellbar (vollbildSekunden()).
 //
 // Die Ankuendigungen kommen AUSSCHLIESSLICH aus Home Assistant (Textsensoren). Die Wand
 // schreibt keine -- sie zeigt nur.
@@ -33,22 +38,25 @@
   const STUFEN = {
     info: {
       rang: 1, name: 'Information',
-      // Was passiert, solange der Bildschirmschoner liegt.
-      schoner: 'wartet', ton: false,
-      kurz: 'Still. Erscheint erst, wenn jemand die Wand antippt.'
+      // gross: erscheint sie von selbst bildschirmfuellend? schoner: was passiert, solange der
+      // Bildschirmschoner liegt ('nichts' | 'leiste' | 'vollbild').
+      gross: false, schoner: 'leiste', ton: false,
+      kurz: 'Nur die Zeile unten, nie bildschirmfüllend, ohne Ton – auch im Bildschirmschoner. Bleibt, bis der Text-Helfer leer ist.'
     },
-    wichtig: {
-      rang: 2, name: 'Wichtig',
-      schoner: 'leiste', ton: false,
-      kurz: 'Steht schon im Bildschirmschoner unten als Zeile. Kein Ton.'
+    warnung: {
+      rang: 2, name: 'Warnung',
+      gross: true, schoner: 'leiste', ton: false,
+      kurz: 'Im Bildschirmschoner nur unten als Zeile, ohne Ton. Beim Aufwecken einige Sekunden bildschirmfüllend, dann Zeile.'
     },
     stoerung: {
       rang: 3, name: 'Störung',
-      schoner: 'vollbild', ton: true,
-      kurz: 'Sofort bildschirmfüllend, auch über dem Bildschirmschoner, mit Warnton.'
+      gross: true, schoner: 'vollbild', ton: true,
+      kurz: 'Sofort bildschirmfüllend mit Warnton, auch über dem Bildschirmschoner. Nach einigen Sekunden Zeile.'
     }
   };
-  const REIHENFOLGE = ['info', 'wichtig', 'stoerung'];
+  // Die mittlere Stufe hiess in 1.0.59 "wichtig". Wer sie so gespeichert hat, behaelt sie.
+  const ALTE_NAMEN = { wichtig: 'warnung' };
+  const REIHENFOLGE = ['info', 'warnung', 'stoerung'];
 
   // Je Stufe ein eigenes Zeichen -- an der FORM zu unterscheiden, nicht nur an der Farbe:
   // Kreis mit i, Ausrufezeichen im Kreis, Warndreieck.
@@ -56,7 +64,7 @@
     + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inhalt + '</svg>';
   const ZEICHEN = {
     info: SVG('<circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.4" r="1.2" fill="currentColor" stroke="none"/>'),
-    wichtig: SVG('<circle cx="12" cy="12" r="9.5"/><path d="M12 6.6v6.4"/><circle cx="12" cy="16.8" r="1.2" fill="currentColor" stroke="none"/>'),
+    warnung: SVG('<circle cx="12" cy="12" r="9.5"/><path d="M12 6.6v6.4"/><circle cx="12" cy="16.8" r="1.2" fill="currentColor" stroke="none"/>'),
     stoerung: SVG('<path d="M12 3L1.8 20.5h20.4z"/><path d="M12 9.5v5"/><circle cx="12" cy="17.4" r="1.15" fill="currentColor" stroke="none"/>')
   };
   const HOECHSTENS = 12;
@@ -80,7 +88,8 @@
       // Jede Entitaet nur einmal: Zweimal zugeordnet waere sie zweimal auf der Wand.
       if (!KENNUNG.test(entity) || gesehen.has(entity)) continue;
       gesehen.add(entity);
-      const stufe = STUFEN[e.stufe] ? e.stufe : 'info';
+      const gemeint = ALTE_NAMEN[e.stufe] || e.stufe;
+      const stufe = STUFEN[gemeint] ? gemeint : 'info';
       const titel = String(e.titel == null ? '' : e.titel).trim().slice(0, 40);
       // Die alte Vorgabe-Ueberschrift "Ankuendigung" sagt nichts ueber die Stufe -- sie weicht
       // dem Namen der Stufe. Wer etwas Eigenes eingetragen hat, behaelt es.
@@ -119,6 +128,8 @@
    *
    *   aktiv         -- Ergebnis von aktive()
    *   gezeigt       -- { entity: text } fuer alles, was schon gross gezeigt (oder weggetippt) wurde
+   *   verlangt      -- { entity: true } fuer alles, was jemand durch Antippen der Zeile gross
+   *                    sehen will -- der einzige Weg, auf dem auch eine Information gross wird
    *   schonerLiegt  -- liegt der Bildschirmschoner?
    *   laeuft        -- die Entitaet, die gerade gross dasteht (oder null)
    *
@@ -130,29 +141,51 @@
   function plan(d) {
     const aktiv = d.aktiv || [];
     const gezeigt = d.gezeigt || {};
+    const verlangt = d.verlangt || {};
     const schoner = !!d.schonerLiegt;
 
-    // Wer noch gross erscheinen muss: alles, dessen Text noch nicht gezeigt wurde. Liegt der
-    // Schoner, darf das nur die Stoerung -- alles andere wartet, bis jemand da ist.
-    const offen = aktiv.filter(a => gezeigt[a.entity] !== a.text
-      && (!schoner || STUFEN[a.stufe].schoner === 'vollbild'));
+    // Wer noch gross erscheinen muss. Von selbst nur Stufen, die ueberhaupt gross werden
+    // (Stoerung, Warnung), und nur mit einem Text, der noch nicht gross dastand. Liegt der
+    // Schoner, darf das allein die Stoerung -- die Warnung wartet dort als Zeile, bis jemand
+    // aufweckt.
+    const offen = aktiv.filter(a => verlangt[a.entity] || (
+      STUFEN[a.stufe].gross && gezeigt[a.entity] !== a.text
+      && (!schoner || STUFEN[a.stufe].schoner === 'vollbild')));
 
     let vollbild = null;
     const laufend = d.laeuft ? offen.find(a => a.entity === d.laeuft) : null;
     if (laufend) {
       // Was gross dasteht, bleibt stehen -- ausser etwas DRINGENDERES kommt. Eine Stoerung
-      // wartet nicht, bis die Information ausgelesen ist; die Information kommt danach wieder.
+      // wartet nicht, bis die Warnung ausgelesen ist; die Warnung kommt danach wieder.
       vollbild = (offen[0].rang > laufend.rang) ? offen[0] : laufend;
     } else if (offen.length) {
       vollbild = offen[0];
     }
 
-    // Was ueberhaupt zu sehen sein darf: Im Schoner nichts Stilles.
-    const sichtbar = aktiv.filter(a => !schoner || STUFEN[a.stufe].schoner !== 'wartet');
+    // Was ueberhaupt zu sehen sein darf: Im Schoner keine Information.
+    const sichtbar = aktiv.filter(a => !schoner || STUFEN[a.stufe].schoner !== 'nichts');
     const leiste = vollbild ? null : (sichtbar[0] || null);
     const gezeigteDavon = vollbild || leiste;
     const weitere = gezeigteDavon ? sichtbar.filter(a => a.entity !== gezeigteDavon.entity).length : 0;
     return { vollbild, leiste, weitere };
+  }
+
+  /**
+   * Wie lange eine Stufe gross bleibt, bevor sie von selbst in die Leiste wandert -- fuer
+   * Stoerung und Warnung getrennt einstellbar. Mindestens drei Sekunden: Kuerzer liest das
+   * niemand, und "0 = bleibt fuer immer gross" gibt es nicht mehr -- eine Ankuendigung, die den
+   * Bildschirm nie wieder freigibt, war nicht gewuenscht.
+   *
+   * Wer vor 1.0.60 EINE Zahl eingestellt hatte (`notifySekunden`), behaelt sie fuer beide.
+   */
+  const SEKUNDEN_VORGABE = { stoerung: 30, warnung: 15 };
+  function vollbildSekunden(stufe, config) {
+    const c = config || {};
+    const feld = stufe === 'stoerung' ? c.notifySekundenStoerung : c.notifySekundenWarnung;
+    const alt = Number(c.notifySekunden);
+    const vorgabe = alt > 0 ? alt : SEKUNDEN_VORGABE[stufe === 'stoerung' ? 'stoerung' : 'warnung'];
+    const n = Math.round(Number(feld));
+    return Math.max(3, Math.min(600, Number.isFinite(n) && n > 0 ? n : vorgabe));
   }
 
   /**
@@ -164,6 +197,21 @@
     const da = new Set((aktiv || []).map(a => a.entity));
     const raus = {};
     for (const [entity, text] of Object.entries(gezeigt || {})) if (da.has(entity)) raus[entity] = text;
+    return raus;
+  }
+
+  /**
+   * Jemand hat die Wand aufgeweckt: Eine Warnung, die im Bildschirmschoner nur als Zeile stand,
+   * soll jetzt gross erscheinen -- und zwar bei JEDEM Aufwecken, solange sie gilt ("sobald man
+   * aufweckt, kommt die Warnung aufs Pop-up"). Dafuer wird vergessen, dass sie schon einmal
+   * gross dastand. Die Stoerung bleibt gemerkt: Sie kam schon im Schoner gross und mit Ton.
+   */
+  function nachAufwecken(gezeigt, eintraege) {
+    const raus = Object.assign({}, gezeigt || {});
+    for (const e of (eintraege || [])) {
+      const st = STUFEN[e.stufe];
+      if (st && st.gross && st.schoner === 'leiste') delete raus[e.entity];
+    }
     return raus;
   }
 
@@ -191,7 +239,8 @@
     return true;
   }
 
-  const api = { STUFEN, REIHENFOLGE, ZEICHEN, HOECHSTENS, liste, aktive, plan, gezeigtAufraeumen, form, tonFaellig };
+  const api = { STUFEN, REIHENFOLGE, ZEICHEN, HOECHSTENS, SEKUNDEN_VORGABE, liste, aktive, plan, vollbildSekunden,
+    gezeigtAufraeumen, nachAufwecken, form, tonFaellig };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.AnkuendigungModul = api;
 })(typeof window !== 'undefined' ? window : globalThis);

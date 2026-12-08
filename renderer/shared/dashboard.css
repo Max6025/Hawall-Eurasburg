@@ -1410,7 +1410,7 @@ body.status-an .unterleiste:empty { flex: 0 0 0; padding: 0; }
    dort sonst sitzt (meist die Uhr), weicht so lange. Im Bildschirmschoner ist es ein Streifen
    am unteren Rand.
 
-   STUFEN (data-stufe an der Huelle): info, wichtig, stoerung. Jede hat eine eigene Farbe UND
+   STUFEN (data-stufe an der Huelle): info, warnung, stoerung. Jede hat eine eigene Farbe UND
    ein eigenes Zeichen (Kreis mit i, Ausrufezeichen, Warndreieck) -- Farbe allein traegt nicht
    aus fuenf Metern und gar nicht fuer jemanden, der Rot und Gruen verwechselt. Was eine Stufe
    TUT (warten, Leiste im Schoner, sofort gross mit Ton), steht in shared/ankuendigung.js.
@@ -1427,7 +1427,7 @@ body.status-an .unterleiste:empty { flex: 0 0 0; padding: 0; }
   --kachel-akzent: #7fb2ff;
   --notify-flaeche: color-mix(in srgb, var(--text) 8%, transparent);
 }
-.notify-overlay[data-stufe="wichtig"] { --kachel-akzent: #f6c85a; }
+.notify-overlay[data-stufe="warnung"] { --kachel-akzent: #f6c85a; }
 .notify-overlay[data-stufe="stoerung"] {
   --kachel-akzent: #ff7a66;
   /* Die Stoerung darf Flaeche faerben -- dieselbe Ausnahme wie bei der Statusseite: Hier IST
@@ -1562,13 +1562,13 @@ body.status-an .unterleiste:empty { flex: 0 0 0; padding: 0; }
 
 /* Die Stoerung meldet sich beim Erscheinen dreimal mit einem Ring -- das Auge findet eine
    Bewegung am Rand des Blickfelds, einen Farbwechsel nicht. Ein eigenes Element (nur opacity
-   und transform), kein animierter Schatten am Kasten. Wichtig einmal, Information gar nicht. */
+   und transform), kein animierter Schatten am Kasten. Warnung einmal, Information gar nicht. */
 .notify-box::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   border: 0.6vh solid var(--kachel-akzent); opacity: 0;
 }
 .notify-overlay.kommt[data-stufe="stoerung"] .notify-box::after { animation: notify-ring 0.75s ease-out 0.15s 3; }
-.notify-overlay.kommt[data-stufe="wichtig"] .notify-box::after { animation: notify-ring 0.75s ease-out 0.15s 1; }
+.notify-overlay.kommt[data-stufe="warnung"] .notify-box::after { animation: notify-ring 0.75s ease-out 0.15s 1; }
 @keyframes notify-ring { from { opacity: 0.95; transform: scale(1); } to { opacity: 0; transform: scale(1.035); } }
 
 /* Die unsichtbare Kopie, an der notifyEinpassen() misst. Nie zu sehen, nie bewegt. */
@@ -2172,7 +2172,7 @@ body.light-theme .akku-warnung .akku-text span { color: rgba(23, 21, 29, 0.66); 
 /* Die Akzente der drei Stufen waren fuer dunkles Glas gewaehlt -- auf hellem Grund die
    dunkleren Gegenstuecke. */
 body.light-theme .notify-overlay { --kachel-akzent: #2d5bd0; }
-body.light-theme .notify-overlay[data-stufe="wichtig"] { --kachel-akzent: #a86a08; }
+body.light-theme .notify-overlay[data-stufe="warnung"] { --kachel-akzent: #a86a08; }
 body.light-theme .notify-overlay[data-stufe="stoerung"] { --kachel-akzent: #c22a2a; }
 /* NUR in der Ankuendigungsbox. In der Vorlage lag .as-text auch auf einer Flaeche mit FEST
    dunklem Hintergrund, und eine pauschale Regel fuers helle Design machte die Fettschrift

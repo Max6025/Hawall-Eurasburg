@@ -144,7 +144,7 @@
   <div class="panel-blende" id="panelBlende"></div>
 
   <!-- Die Ankuendigung. EIN Kasten, zwei Lagen (Vollbild und Leiste) und drei Stufen
-       (data-stufe: info, wichtig, stoerung) -- was wann wo steht, entscheidet
+       (data-stufe: info, warnung, stoerung) -- was wann wo steht, entscheidet
        shared/ankuendigung.js, hier steht nur das Geruest. -->
   <div class="notify-overlay" id="notifyOverlay" data-stufe="info">
     <div class="notify-box" id="notifyBox">
@@ -1348,7 +1348,7 @@ function applyTheme() {
 
 // --- Ankuendigungen ------------------------------------------------------------------------
 //
-// Seit 1.0.59 in STUFEN (Information, Wichtig, Stoerung), jede mit eigenem Aussehen und
+// Seit 1.0.59 in STUFEN (Information, Warnung, Stoerung), jede mit eigenem Aussehen und
 // eigenem Ablauf, und mehrere Textsensoren nebeneinander. Was wann wo steht, rechnet
 // shared/ankuendigung.js (`plan()`); hier wird nur gezeigt, was dort herauskommt.
 //
@@ -1359,6 +1359,7 @@ const NOTIFY_ABGANG_MS = 700;      // so lange dauert die Bewegung beim Verschwi
 const NOTIFY_AUFTRITT_MS = 900;
 let notifyStand = {
   gezeigt: {},     // { entity: text } -- schon gross gezeigt oder weggetippt
+  verlangt: {},    // { entity: true } -- durch Antippen der Zeile gross verlangt
   getoent: {},     // { entity: text } -- dafuer kam der Warnton schon
   laeuft: null,    // die Entitaet, die gerade gross dasteht
   zeigt: null      // was der Kasten gerade zeigt: { modus, entity, text, stufe }
@@ -1502,9 +1503,9 @@ function notifyVollbild(a, frisch) {
 
   notifyStand.laeuft = a.entity;
   clearTimeout(notifyUhr);
-  const sek = Number(config && config.notifySekunden);
-  // 0 heisst ausdruecklich "bleibt gross, bis jemand tippt".
-  if (sek > 0) notifyUhr = setTimeout(notifyGelesen, sek * 1000);
+  // Nach ihrer Zeit wandert sie VON SELBST in die Leiste -- Stoerung und Warnung haben je ihre
+  // eigene Zahl Sekunden (Einstellungen). Antippen kuerzt das ab.
+  notifyUhr = setTimeout(notifyGelesen, AnkuendigungModul.vollbildSekunden(a.stufe, config) * 1000);
 
   // Der Warnton -- nur bei der Stufe, die einen hat, nur einmal je Wortlaut, und nachts nur
   // auf ausdruecklichen Wunsch. Die Entscheidung steht in ankuendigung.js.
@@ -1600,15 +1601,24 @@ function notifyZeigen(p) {
 function notifyGelesen() {
   const z = notifyStand.zeigt;
   clearTimeout(notifyUhr);
-  if (z && z.modus === 'vollbild') notifyStand.gezeigt[z.entity] = z.text;
+  if (z && z.modus === 'vollbild') {
+    notifyStand.gezeigt[z.entity] = z.text;
+    delete notifyStand.verlangt[z.entity];
+  }
   notifyStand.laeuft = null;
   applyNotify();
 }
 
-/** Die Zeile wurde angetippt: Alles, was gerade gilt, noch einmal gross -- ohne zweiten Ton. */
+/**
+ * Die Zeile wurde angetippt: Alles, was gerade gilt, noch einmal gross -- ohne zweiten Ton.
+ * Das ist der einzige Weg, auf dem auch eine Information gross wird: In der Zeile steht nur
+ * ihre erste Zeile, und wer den ganzen Text lesen will, tippt.
+ */
 function notifyNochmal() {
   if (notifySchonerLiegt()) schonerWecken();
-  notifyStand.gezeigt = {};
+  const eintraege = AnkuendigungModul.liste(config);
+  if (notifyProbe) eintraege.push({ entity: notifyProbe.entity });
+  eintraege.forEach(e => { notifyStand.verlangt[e.entity] = true; });
   applyNotify();
 }
 
@@ -1622,8 +1632,9 @@ function applyNotify() {
   const aktiv = AnkuendigungModul.aktive(eintraege, zustaende, DashboardRender.ankuendigungsText);
   notifyStand.gezeigt = AnkuendigungModul.gezeigtAufraeumen(notifyStand.gezeigt, aktiv);
   notifyStand.getoent = AnkuendigungModul.gezeigtAufraeumen(notifyStand.getoent, aktiv);
+  notifyStand.verlangt = AnkuendigungModul.gezeigtAufraeumen(notifyStand.verlangt, aktiv);
   notifyZeigen(AnkuendigungModul.plan({
-    aktiv, gezeigt: notifyStand.gezeigt,
+    aktiv, gezeigt: notifyStand.gezeigt, verlangt: notifyStand.verlangt,
     schonerLiegt: notifySchonerLiegt(), laeuft: notifyStand.laeuft
   }));
 }
@@ -1640,12 +1651,13 @@ function notifyProbeZeigen(stufe) {
     entity, stufe,
     zustand: {
       entity_id: entity, last_changed: new Date().toISOString(),
-      state: { info: 'Das Paket liegt vor der Haustür.', wichtig: 'Die Waschmaschine ist fertig.',
+      state: { info: 'Das Paket liegt vor der Haustür.', warnung: 'Die Waschmaschine ist fertig.',
         stoerung: 'Das Hoftor steht seit 20 Minuten offen.' }[stufe]
     }
   };
   delete notifyStand.gezeigt[entity];
   delete notifyStand.getoent[entity];
+  delete notifyStand.verlangt[entity];
   applyNotify();
   clearTimeout(notifyProbeZeigen.uhr);
   notifyProbeZeigen.uhr = setTimeout(() => { notifyProbe = null; applyNotify(); }, 20000);
@@ -2186,7 +2198,7 @@ function schonerPruefen() {
   // letzte Ereignis.
   helligkeitAnpassen();
   // Mit dem Schoner aendert sich, was von den Ankuendigungen zu sehen sein darf: Eine
-  // Information verschwindet unter ihm, was wichtig ist, wandert in seine Leiste.
+  // Information verschwindet unter ihm, eine Warnung wandert in seine Leiste.
   applyNotify();
 }
 
@@ -2375,7 +2387,10 @@ function schonerWecken() {
   schoner.verbergen();
   anlassGaesteAnpassen();
   helligkeitAnpassen();
-  // Jetzt ist jemand da: Was gewartet hat (Information, Wichtig), erscheint gross.
+  // Jetzt ist jemand da: Eine Warnung, die im Schoner nur als Zeile stand, erscheint gross --
+  // bei jedem Aufwecken, solange sie gilt.
+  notifyStand.gezeigt = AnkuendigungModul.nachAufwecken(notifyStand.gezeigt,
+    AnkuendigungModul.liste(config).concat(notifyProbe ? [{ entity: notifyProbe.entity, stufe: notifyProbe.stufe }] : []));
   applyNotify();
   // Wer aufweckt, soll aktuelle Zahlen sehen und nicht den Stand von vor einer Stunde. Der
   // Bedien-Schutz wuerde den Neuaufbau sonst verschieben -- genau wie beim Dashboardwechsel.
@@ -2418,7 +2433,7 @@ function liveVerbinden() {
     if (!betrifftDiesesDashboard(aenderung.entity_id)) return;
 
     // Eine Ankuendigung geht IMMER durch den vollen Abruf, auch bei liegendem Schoner: Eine
-    // Stoerung soll dort sofort erscheinen, und was "wichtig" ist, gehoert in seine Leiste.
+    // Stoerung soll dort sofort erscheinen, und eine Warnung gehoert in seine Leiste.
     // Der Zweig darunter zoege nur die Karten des Schoners nach.
     if (notifyEntitaeten().includes(aenderung.entity_id)) {
       clearTimeout(liveSammler);

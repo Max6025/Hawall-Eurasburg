@@ -1,9 +1,13 @@
 // Ankuendigungen in Stufen.
 //
-// Gewuenscht am 2026-12-07: verschiedene Arten von Ankuendigungen (Information, Wichtig,
-// Stoerung), jeder Textsensor laesst sich einer zuordnen, und jede hat ihr eigenes Aussehen und
-// ihren eigenen Ablauf -- still und erst beim Antippen, schon im Bildschirmschoner als Zeile,
-// oder sofort gross mit Warnton. Beim Verschwinden eine Bewegung, kein Schnitt.
+// So beschrieben am 2026-12-08 (die erste Fassung vom Vortag lag daneben):
+//   Stoerung     sofort bildschirmfuellend mit Ton, auf dem Dashboard UND ueber dem Schoner;
+//                nach x Sekunden von selbst in die Leiste, dort bis der Sensor leer ist.
+//   Warnung      im Schoner nur die Zeile unten, ohne Ton; beim Aufwecken bildschirmfuellend,
+//                nach ihren eigenen x Sekunden in die Leiste.
+//   Information  nie bildschirmfuellend, nur die Zeile.
+// Die Sekunden von Stoerung und Warnung sind getrennt einstellbar. Beim Verschwinden eine
+// Bewegung, kein Schnitt.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,7 +21,7 @@ const ohneKommentare = (js) => js.replace(/\/\/.*$/gm, '');
 
 const EINTRAEGE = [
   { entity: 'input_text.info', stufe: 'info', titel: '' },
-  { entity: 'input_text.wichtig', stufe: 'wichtig', titel: 'Haushalt' },
+  { entity: 'input_text.warnung', stufe: 'warnung', titel: 'Haushalt' },
   { entity: 'input_text.stoerung', stufe: 'stoerung', titel: '' }
 ];
 const zustaende = (texte) => Object.fromEntries(Object.entries(texte).map(([k, v]) =>
@@ -27,16 +31,22 @@ const aktiv = (texte) => A.aktive(EINTRAEGE, zustaende(texte), D.ankuendigungsTe
 // --- Zuordnung ---------------------------------------------------------------------------------
 
 test('Es gibt genau drei Stufen, in aufsteigender Dringlichkeit', () => {
-  assert.deepStrictEqual(A.REIHENFOLGE, ['info', 'wichtig', 'stoerung']);
+  assert.deepStrictEqual(A.REIHENFOLGE, ['info', 'warnung', 'stoerung']);
+  assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].name), ['Information', 'Warnung', 'Störung']);
   assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].rang), [1, 2, 3]);
-  // Was jede im Bildschirmschoner tut -- das IST der Unterschied zwischen ihnen.
-  assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].schoner), ['wartet', 'leiste', 'vollbild']);
-  // Nur die hoechste hat einen Ton.
+  // Wird sie von selbst bildschirmfuellend? Die Information nie.
+  assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].gross), [false, true, true]);
+  // Was jede im Bildschirmschoner tut.
+  assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].schoner), ['leiste', 'leiste', 'vollbild']);
+  // Nur die Stoerung hat einen Ton.
   assert.deepStrictEqual(A.REIHENFOLGE.map(k => A.STUFEN[k].ton), [false, false, true]);
   // Und jede hat ein eigenes Zeichen: An der Form zu unterscheiden, nicht nur an der Farbe.
   const zeichen = A.REIHENFOLGE.map(k => A.ZEICHEN[k]);
   assert.strictEqual(new Set(zeichen).size, 3);
   zeichen.forEach(z => assert.match(z, /^<svg /));
+  // Die mittlere Stufe hiess in 1.0.59 "wichtig" -- wer sie so gespeichert hat, behaelt sie.
+  assert.deepStrictEqual(A.liste({ ankuendigungen: [{ entity: 'input_text.a', stufe: 'wichtig' }] }),
+    [{ entity: 'input_text.a', stufe: 'warnung', titel: '' }]);
 });
 
 test('Die eine Entitaet von frueher wird als Information uebernommen', () => {
@@ -69,15 +79,15 @@ test('Die Zuordnung laesst nur durch, was die Wand versteht', () => {
 });
 
 test('Aktiv ist, was Text traegt -- die dringendste zuerst, sonst die juengste', () => {
-  const a = aktiv({ info: 'Paket', wichtig: 'Waschmaschine', stoerung: 'Tor offen' });
-  assert.deepStrictEqual(a.map(x => x.stufe), ['stoerung', 'wichtig', 'info']);
+  const a = aktiv({ info: 'Paket', warnung: 'Waschmaschine', stoerung: 'Tor offen' });
+  assert.deepStrictEqual(a.map(x => x.stufe), ['stoerung', 'warnung', 'info']);
   assert.deepStrictEqual(a.map(x => x.titel), ['Störung', 'Haushalt', 'Information'],
     'ohne eigene Ueberschrift steht dort der Name der Stufe');
   // "Leer" ist mehr als leer -- dieselbe Pruefung wie bisher.
-  assert.deepStrictEqual(aktiv({ info: 'unknow', wichtig: '-', stoerung: 'unavailable' }), []);
+  assert.deepStrictEqual(aktiv({ info: 'unknow', warnung: '-', stoerung: 'unavailable' }), []);
   // Zwei gleich dringende: die juengere vorn.
   const zwei = A.aktive(
-    [{ entity: 'input_text.a', stufe: 'wichtig', titel: '' }, { entity: 'input_text.b', stufe: 'wichtig', titel: '' }],
+    [{ entity: 'input_text.a', stufe: 'warnung', titel: '' }, { entity: 'input_text.b', stufe: 'warnung', titel: '' }],
     { 'input_text.a': { state: 'alt', last_changed: '2026-12-07T08:00:00Z' },
       'input_text.b': { state: 'neu', last_changed: '2026-12-07T09:00:00Z' } }, D.ankuendigungsText);
   assert.deepStrictEqual(zwei.map(x => x.text), ['neu', 'alt']);
@@ -85,83 +95,122 @@ test('Aktiv ist, was Text traegt -- die dringendste zuerst, sonst die juengste',
 
 // --- Der Ablauf --------------------------------------------------------------------------------
 
-test('Information: still, und erst wenn jemand die Wand antippt', () => {
+test('Information: nie bildschirmfuellend, nur die Zeile -- auf dem Dashboard wie im Schoner', () => {
   const a = aktiv({ info: 'Paket vor der Tür' });
-  // Liegt der Schoner, ist NICHTS zu sehen -- weder gross noch als Zeile.
-  assert.deepStrictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: true }),
-    { vollbild: null, leiste: null, weitere: 0 });
-  // Angetippt: gross.
+  // Auf dem Dashboard: von Anfang an die Zeile, kein Vollbild.
   const wach = A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false });
-  assert.strictEqual(wach.vollbild.entity, 'input_text.info');
-  assert.strictEqual(wach.leiste, null, 'es ist EIN Kasten -- nie gross und Zeile zugleich');
-  // Gelesen: Zeile.
-  const gelesen = A.plan({ aktiv: a, gezeigt: { 'input_text.info': 'Paket vor der Tür' }, schonerLiegt: false });
-  assert.strictEqual(gelesen.vollbild, null);
-  assert.strictEqual(gelesen.leiste.entity, 'input_text.info');
-});
-
-test('Wichtig: steht schon im Bildschirmschoner als Zeile, gross erst beim Antippen', () => {
-  const a = aktiv({ wichtig: 'Waschmaschine fertig' });
+  assert.strictEqual(wach.vollbild, null);
+  assert.strictEqual(wach.leiste.entity, 'input_text.info');
+  // Liegt der Schoner: dasselbe ("nur unten in die Leiste, dauerhaft").
   const imSchoner = A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: true });
-  assert.strictEqual(imSchoner.vollbild, null, 'gross wird im Schoner nur die Stoerung');
-  assert.strictEqual(imSchoner.leiste.entity, 'input_text.wichtig');
-  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false }).vollbild.entity, 'input_text.wichtig');
+  assert.strictEqual(imSchoner.vollbild, null);
+  assert.strictEqual(imSchoner.leiste.entity, 'input_text.info');
+  // Auch das Aufwecken macht sie nicht gross.
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: A.nachAufwecken({}, EINTRAEGE), schonerLiegt: false }).vollbild, null);
+  // Gross wird sie nur, wenn jemand die Zeile antippt, um den ganzen Text zu lesen.
+  const verlangt = A.plan({ aktiv: a, gezeigt: {}, verlangt: { 'input_text.info': true }, schonerLiegt: false });
+  assert.strictEqual(verlangt.vollbild.entity, 'input_text.info');
 });
 
-test('Stoerung: sofort gross, auch ueber dem Bildschirmschoner', () => {
+test('Warnung: im Schoner nur die Zeile, beim Aufwecken bildschirmfuellend, danach Zeile', () => {
+  const a = aktiv({ warnung: 'Waschmaschine fertig' });
+  const imSchoner = A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: true });
+  assert.strictEqual(imSchoner.vollbild, null, 'bildschirmfuellend wird im Schoner nur die Stoerung');
+  assert.strictEqual(imSchoner.leiste.entity, 'input_text.warnung');
+  // Aufgeweckt: gross.
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false }).vollbild.entity, 'input_text.warnung');
+  // Ihre Zeit ist um: Zeile.
+  const danach = A.plan({ aktiv: a, gezeigt: { 'input_text.warnung': 'Waschmaschine fertig' }, schonerLiegt: false });
+  assert.strictEqual(danach.vollbild, null);
+  assert.strictEqual(danach.leiste.entity, 'input_text.warnung');
+});
+
+test('Eine Warnung kommt bei JEDEM Aufwecken wieder gross, eine Stoerung nicht', () => {
+  const gezeigt = { 'input_text.warnung': 'Waschmaschine fertig', 'input_text.stoerung': 'Tor offen', 'input_text.info': 'x' };
+  const nach = A.nachAufwecken(gezeigt, EINTRAEGE);
+  assert.deepStrictEqual(nach, { 'input_text.stoerung': 'Tor offen', 'input_text.info': 'x' });
+  assert.notStrictEqual(nach, gezeigt, 'das Original bleibt unangetastet');
+  // Damit steht die Warnung nach dem Aufwecken wieder gross da -- die Stoerung bleibt Zeile.
+  const a = aktiv({ warnung: 'Waschmaschine fertig', stoerung: 'Tor offen' });
+  const p = A.plan({ aktiv: a, gezeigt: nach, schonerLiegt: false });
+  assert.strictEqual(p.vollbild.entity, 'input_text.warnung');
+  const seite = lies('renderer', 'dashboard.html');
+  const wecken = seite.slice(seite.indexOf('function schonerWecken()'), seite.indexOf('// --- Live-Verbindung zu Home Assistant'));
+  assert.match(wecken, /AnkuendigungModul\.nachAufwecken\(notifyStand\.gezeigt,/);
+});
+
+test('Stoerung: sofort bildschirmfuellend, auf dem Dashboard und ueber dem Schoner; danach Zeile', () => {
   const a = aktiv({ stoerung: 'Wasser im Keller' });
   assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: true }).vollbild.entity, 'input_text.stoerung');
-  // Gelesen, Schoner liegt: Sie bleibt als Zeile stehen.
-  const p = A.plan({ aktiv: a, gezeigt: { 'input_text.stoerung': 'Wasser im Keller' }, schonerLiegt: true });
-  assert.strictEqual(p.vollbild, null);
-  assert.strictEqual(p.leiste.entity, 'input_text.stoerung');
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false }).vollbild.entity, 'input_text.stoerung');
+  // Ihre Zeit ist um: Sie bleibt als Zeile stehen -- auch im Schoner --, bis der Sensor leer ist.
+  for (const schonerLiegt of [true, false]) {
+    const p = A.plan({ aktiv: a, gezeigt: { 'input_text.stoerung': 'Wasser im Keller' }, schonerLiegt });
+    assert.strictEqual(p.vollbild, null);
+    assert.strictEqual(p.leiste.entity, 'input_text.stoerung');
+  }
+  // Sensor leer: nichts mehr -- die Anzeige faehrt den Kasten dann weg.
+  assert.deepStrictEqual(A.plan({ aktiv: [], gezeigt: {}, schonerLiegt: false }), { vollbild: null, leiste: null, weitere: 0 });
+});
+
+test('Die Sekunden von Stoerung und Warnung sind getrennt -- und enden immer von selbst', () => {
+  assert.strictEqual(A.vollbildSekunden('stoerung', { notifySekundenStoerung: 45, notifySekundenWarnung: 10 }), 45);
+  assert.strictEqual(A.vollbildSekunden('warnung', { notifySekundenStoerung: 45, notifySekundenWarnung: 10 }), 10);
+  // Ohne Einstellung die Vorgaben; wer frueher EINE Zahl hatte, behaelt sie fuer beide.
+  assert.strictEqual(A.vollbildSekunden('stoerung', {}), A.SEKUNDEN_VORGABE.stoerung);
+  assert.strictEqual(A.vollbildSekunden('warnung', {}), A.SEKUNDEN_VORGABE.warnung);
+  assert.strictEqual(A.vollbildSekunden('stoerung', { notifySekunden: 20 }), 20);
+  assert.strictEqual(A.vollbildSekunden('warnung', { notifySekunden: 20 }), 20);
+  // Nie null und nie endlos: Eine Ankuendigung, die den Bildschirm nicht mehr freigibt, war
+  // nicht gewuenscht ("beendet automatisch das Vollbild nach x Sekunden").
+  assert.strictEqual(A.vollbildSekunden('stoerung', { notifySekundenStoerung: 0, notifySekunden: 0 }), A.SEKUNDEN_VORGABE.stoerung);
+  assert.strictEqual(A.vollbildSekunden('warnung', { notifySekundenWarnung: 1 }), 3);
+  assert.strictEqual(A.vollbildSekunden('warnung', { notifySekundenWarnung: 99999 }), 600);
+  assert.strictEqual(A.vollbildSekunden('warnung', { notifySekundenWarnung: 'abc' }), A.SEKUNDEN_VORGABE.warnung);
+  // Die Anzeige stellt ihre Uhr danach -- ohne Sonderfall fuer null.
+  const seite = lies('renderer', 'dashboard.html');
+  assert.match(seite, /notifyUhr = setTimeout\(notifyGelesen, AnkuendigungModul\.vollbildSekunden\(a\.stufe, config\) \* 1000\)/);
+  assert.doesNotMatch(ohneKommentare(seite), /config\.notifySekunden\b/);
 });
 
 test('Eine Stoerung verdraengt, was gerade gross dasteht -- und das kommt danach wieder', () => {
-  const erst = aktiv({ info: 'Paket' });
-  assert.strictEqual(A.plan({ aktiv: erst, gezeigt: {}, schonerLiegt: false }).vollbild.entity, 'input_text.info');
-  const dann = aktiv({ info: 'Paket', stoerung: 'Tor offen' });
-  const p = A.plan({ aktiv: dann, gezeigt: {}, schonerLiegt: false, laeuft: 'input_text.info' });
+  const dann = aktiv({ warnung: 'Waschmaschine', stoerung: 'Tor offen' });
+  const p = A.plan({ aktiv: dann, gezeigt: {}, schonerLiegt: false, laeuft: 'input_text.warnung' });
   assert.strictEqual(p.vollbild.entity, 'input_text.stoerung');
   assert.strictEqual(p.weitere, 1);
-  // Die Stoerung ist gelesen: Die Information war noch nicht dran und kommt jetzt.
+  // Die Stoerung ist durch: Die Warnung war noch nicht dran und kommt jetzt.
   const danach = A.plan({ aktiv: dann, gezeigt: { 'input_text.stoerung': 'Tor offen' }, schonerLiegt: false });
-  assert.strictEqual(danach.vollbild.entity, 'input_text.info');
-  // Umgekehrt verdraengt eine Information NICHTS: Was gross dasteht, bleibt stehen.
-  const bleibt = A.plan({ aktiv: aktiv({ info: 'Paket', wichtig: 'Waschmaschine' }),
-    gezeigt: {}, schonerLiegt: false, laeuft: 'input_text.info' });
-  assert.strictEqual(bleibt.vollbild.entity, 'input_text.wichtig', 'die wichtigere geht vor');
-  const gleich = A.plan({ aktiv: aktiv({ info: 'Paket', wichtig: 'Waschmaschine' }),
-    gezeigt: {}, schonerLiegt: false, laeuft: 'input_text.wichtig' });
-  assert.strictEqual(gleich.vollbild.entity, 'input_text.wichtig');
+  assert.strictEqual(danach.vollbild.entity, 'input_text.warnung');
+  // Was gross dasteht und gleich dringend oder dringender ist, bleibt stehen.
+  const bleibt = A.plan({ aktiv: dann, gezeigt: {}, schonerLiegt: false, laeuft: 'input_text.stoerung' });
+  assert.strictEqual(bleibt.vollbild.entity, 'input_text.stoerung');
 });
 
 test('In der Zeile steht die dringendste, dazu wie viele es sonst noch gibt', () => {
-  const a = aktiv({ info: 'Paket', wichtig: 'Waschmaschine', stoerung: 'Tor offen' });
-  const alleGelesen = Object.fromEntries(a.map(x => [x.entity, x.text]));
-  const wach = A.plan({ aktiv: a, gezeigt: alleGelesen, schonerLiegt: false });
+  const a = aktiv({ info: 'Paket', warnung: 'Waschmaschine', stoerung: 'Tor offen' });
+  const alleDurch = Object.fromEntries(a.map(x => [x.entity, x.text]));
+  const wach = A.plan({ aktiv: a, gezeigt: alleDurch, schonerLiegt: false });
   assert.strictEqual(wach.leiste.entity, 'input_text.stoerung');
   assert.strictEqual(wach.weitere, 2);
-  // Im Schoner zaehlt die stille Information nicht mit -- sie ist dort nicht zu sehen.
-  assert.strictEqual(A.plan({ aktiv: a, gezeigt: alleGelesen, schonerLiegt: true }).weitere, 1);
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: alleDurch, schonerLiegt: true }).weitere, 2);
 });
 
 test('Ein geaenderter Text erscheint wieder gross, ein verschwundener wird vergessen', () => {
-  const a = aktiv({ info: 'Paket Nummer zwei' });
-  assert.strictEqual(A.plan({ aktiv: a, gezeigt: { 'input_text.info': 'Paket' }, schonerLiegt: false }).vollbild.entity,
-    'input_text.info');
+  const a = aktiv({ warnung: 'Trockner fertig' });
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: { 'input_text.warnung': 'Waschmaschine fertig' }, schonerLiegt: false }).vollbild.entity,
+    'input_text.warnung');
   // Der Sensor ist leer geworden: Der gemerkte Wortlaut faellt weg -- sonst erschiene derselbe
   // Satz beim naechsten Mal nicht mehr gross.
-  assert.deepStrictEqual(A.gezeigtAufraeumen({ 'input_text.info': 'Paket', 'input_text.wichtig': 'x' }, a),
-    { 'input_text.info': 'Paket' });
+  assert.deepStrictEqual(A.gezeigtAufraeumen({ 'input_text.warnung': 'Trockner fertig', 'input_text.info': 'x' }, a),
+    { 'input_text.warnung': 'Trockner fertig' });
   assert.deepStrictEqual(A.gezeigtAufraeumen({ 'input_text.info': 'Paket' }, []), {});
 });
 
 test('Der Warnton: nur bei der Stoerung, einmal je Wortlaut, nachts nur auf Wunsch', () => {
   const s = aktiv({ stoerung: 'Tor offen' })[0];
-  const w = aktiv({ wichtig: 'Waschmaschine' })[0];
+  const w = aktiv({ warnung: 'Waschmaschine' })[0];
   assert.strictEqual(A.tonFaellig({ ankuendigung: s, getoent: {} }), true);
-  assert.strictEqual(A.tonFaellig({ ankuendigung: w, getoent: {} }), false);
+  assert.strictEqual(A.tonFaellig({ ankuendigung: w, getoent: {} }), false, 'die Warnung ist ohne Ton');
   assert.strictEqual(A.tonFaellig({ ankuendigung: s, getoent: {}, tonAn: false }), false);
   // Wer die Zeile antippt, um nachzulesen, loest keinen zweiten Alarm aus.
   assert.strictEqual(A.tonFaellig({ ankuendigung: s, getoent: { 'input_text.stoerung': 'Tor offen' } }), false);
@@ -232,7 +281,7 @@ test('Der Abgang ist eine Bewegung, und die Huelle wartet auf ihr Ende', () => {
 test('Jede Stufe hat ihr Aussehen -- im Alltag, im hellen Design und zu Weihnachten', () => {
   const css = lies('renderer', 'shared', 'dashboard.css');
   const anlass = lies('renderer', 'shared', 'anlass.css');
-  for (const stufe of ['wichtig', 'stoerung']) {
+  for (const stufe of ['warnung', 'stoerung']) {
     assert.match(css, new RegExp(`\\.notify-overlay\\[data-stufe="${stufe}"\\] \\{[^}]*--kachel-akzent:`));
     assert.match(css, new RegExp(`body\\.light-theme \\.notify-overlay\\[data-stufe="${stufe}"\\] \\{ --kachel-akzent:`));
     assert.match(anlass, new RegExp(`body\\.anlass-weihnachten \\.notify-overlay\\[data-stufe="${stufe}"\\] \\{ --nf1:`));
@@ -276,9 +325,13 @@ test('Einstellungen und Server benutzen dieselbe Pruefung wie die Wand', () => {
   assert.match(js, /AnkuendigungModul\.liste\(\{ ankuendigungen: roh \}\)/);
   assert.match(js, /DashboardRender\.ankuendigungsText\(h\.zustand\)/, 'die Vorschau muss dieselbe "leer"-Pruefung benutzen');
   assert.match(js, /ankuendigungen: ankuendigungenLesen\(\)/);
+  assert.match(js, /notifySekundenStoerung: zahl\('notifySekundenStoerung', 30\)/);
+  assert.match(js, /notifySekundenWarnung: zahl\('notifySekundenWarnung', 15\)/);
+  assert.match(server, /store\.set\('notifySekundenStoerung', Ankuendigung\.vollbildSekunden\('stoerung'/);
+  assert.match(server, /store\.set\('notifySekundenWarnung', Ankuendigung\.vollbildSekunden\('warnung'/);
   const html = lies('renderer', 'setup', 'theme.html');
   assert.match(html, /<script src="\/shared\/ankuendigung\.js"><\/script>/);
-  for (const id of ['notifyStufen', 'notifyListe', 'notifyDazu', 'notifySekunden', 'notifyTon', 'notifyTonNachts']) {
+  for (const id of ['notifyStufen', 'notifyListe', 'notifyDazu', 'notifySekundenStoerung', 'notifySekundenWarnung', 'notifyTon', 'notifyTonNachts']) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
 });

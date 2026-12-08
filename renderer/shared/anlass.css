@@ -516,7 +516,7 @@ body.anlass-weihnachten .st-einrichten:active { background: #f1e8d6; }
    TEXT bleibt in der Leseschrift: Er ist die Auskunft, und die Zierschrift hat keine
    brauchbaren Ziffern (siehe oben bei der Schrift). */
 body.anlass-weihnachten .notify-overlay { --nf1: #2f72e6; --nf2: #183f9c; --kachel-akzent: #ffffff; --text: #ffffff; }
-body.anlass-weihnachten .notify-overlay[data-stufe="wichtig"] { --nf1: #f0a321; --nf2: #b9690a; }
+body.anlass-weihnachten .notify-overlay[data-stufe="warnung"] { --nf1: #f0a321; --nf2: #b9690a; }
 body.anlass-weihnachten .notify-overlay[data-stufe="stoerung"] { --nf1: #e8354b; --nf2: #9c1228; }
 body.anlass-weihnachten .notify-overlay.show.vollbild,
 body.anlass-weihnachten .notify-overlay.show.vollbild[data-stufe="stoerung"] { background: rgba(8, 12, 40, 0.82); }
