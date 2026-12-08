@@ -13,6 +13,7 @@ const hintergrund = require('./control/hintergrund');
 const { Wartungsmelder } = require('./control/wartungsmelder');
 const kiosksperren = require('./control/kiosksperren');
 const { Vordergrund } = require('./control/vordergrund');
+const { AnzeigeWaechter, beschreibung: waechterBeschreibung, TAKT_MS: WAECHTER_TAKT_MS } = require('./control/anzeigewaechter');
 const wintasten = require('./control/wintasten');
 const sshdienst = require('./control/sshdienst');
 const leistung = require('./control/leistung');
@@ -126,6 +127,12 @@ async function gesundAbwarten(versuche = 20, abstand = 3000) {
   }
   return false;
 }
+
+// Der Waechter ueber die Anzeige -- merkt eine haengende oder abgestuerzte Seite und holt sie
+// zurueck. Die Entscheidung steht in control/anzeigewaechter.js, ausgefuehrt wird in
+// anzeigeBewachen() weiter unten. Der Zeitpunkt des letzten App-Neustarts ueberlebt im Speicher,
+// sonst gaebe es die Sperre gegen Dauerneustarts nach dem Neustart nicht mehr.
+const anzeigeWaechter = new AnzeigeWaechter({ letzterNeustart: store.get('anzeigeWaechterNeustart') });
 
 const vordergrund = new Vordergrund({
   log: (stufe, text) => { if (controller) controller.log(stufe, text); }
@@ -430,6 +437,7 @@ function createWindow() {
   });
 
   zeigerAusblenden(mainWindow);
+  anzeigeBewachen(mainWindow);
 
   // Startmenue und Benachrichtigungscenter wieder wegdruecken.
   //
@@ -490,6 +498,94 @@ function createWindow() {
     if (controller) controller.wartung();
   });
 }
+
+/**
+ * Die Anzeige bewachen: Haengt sie oder stuerzt sie ab, kommt sie von selbst wieder.
+ *
+ * Bis 1.0.61 gab es dafuer NICHTS -- ein abgestuerzter Renderer hinterliess ein schwarzes
+ * Fenster, ein haengender das letzte Bild, beides bis zum Neustart von Hand. Was als Haenger
+ * gilt und was dann geschieht, entscheidet control/anzeigewaechter.js; hier wird nur ausgefuehrt
+ * und ins Protokoll geschrieben.
+ */
+let anzeigeWaechterUhr = null;
+function anzeigeBewachen(fenster) {
+  const wc = fenster.webContents;
+  const sagen = (stufe, text) => { if (controller) controller.log(stufe, text); else console.log(stufe, text); };
+
+  wc.on('did-finish-load', () => {
+    anzeigeWaechter.seiteGeladen(/\/dashboard\.html(\?|$)/.test(wc.getURL()), Date.now());
+  });
+
+  // Der Renderer ist weg (Absturz, Speicher, von Windows beendet). Ohne das hier bliebe das
+  // Fenster schwarz. `clean-exit` ist kein Absturz, sondern das Ende der App.
+  wc.on('render-process-gone', (event, details) => {
+    const grund = details && details.reason;
+    if (grund === 'clean-exit') return;
+    // Hat der Waechter ihn selbst beendet, steht das schon im Protokoll.
+    if (!anzeigeWaechter.selbstBeendet) {
+      anzeigeWaechter.abgestuerzt(Date.now(), grund);
+      sagen('warn', `Der Prozess der Anzeige ist weg (${grund || 'unbekannt'}) -- sie wird neu geladen.`);
+    }
+    anzeigeWaechter.selbstBeendet = false;
+    setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed()) loadCurrentView(); }, 1000);
+  });
+
+  // Chromiums eigene Meldung. Sie loest nichts aus -- das tut der Waechter nach seiner Frist --,
+  // gehoert aber ins Protokoll: Sie sagt, WANN es anfing.
+  wc.on('unresponsive', () => sagen('warn', 'Die Anzeige reagiert nicht (Meldung von Chromium).'));
+  wc.on('responsive', () => sagen('info', 'Die Anzeige reagiert wieder.'));
+
+  ipcMain.removeAllListeners('anzeige-lebenszeichen');
+  ipcMain.on('anzeige-lebenszeichen', (event, d) => {
+    if (event.sender !== wc) return;
+    anzeigeWaechter.lebenszeichen(d, Date.now());
+  });
+
+  clearInterval(anzeigeWaechterUhr);
+  anzeigeWaechterUhr = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const zustand = controller ? controller.state : null;
+    // Kein Bild erwartet: bei ausgeschaltetem Panel -- und waehrend einer Wartung, denn dann ist
+    // die Taskleiste da, jemand arbeitet an Windows, und das Fenster darf verdeckt oder
+    // verkleinert sein. Ihm dann den Vordergrund wegzunehmen waere das Gegenteil von Hilfe.
+    const wartung = !!(zustand && zustand.taskleisteBis > Date.now());
+    const e = anzeigeWaechter.pruefen(Date.now(), { panelAn: !(zustand && zustand.panelOn === false) && !wartung });
+    if (e.tun === 'nichts') return;
+    sagen('warn', waechterBeschreibung(e));
+    try {
+      if (e.tun === 'neuLaden') {
+        // Erst nach vorne holen: Haelt Chromium das Fenster fuer verdeckt, ist das die Ursache.
+        mainWindow.show();
+        mainWindow.focus();
+        loadCurrentView();
+      } else if (e.tun === 'beenden') {
+        anzeigeWaechter.selbstBeendet = true;
+        wc.forcefullyCrashRenderer();
+        // Kommt das Ereignis `render-process-gone` nicht (der Prozess war schon weg), laedt
+        // niemand neu -- deshalb hier noch einmal, spaet genug, dass es das Ereignis nicht
+        // ueberholt.
+        setTimeout(() => {
+          if (!mainWindow || mainWindow.isDestroyed() || !anzeigeWaechter.selbstBeendet) return;
+          anzeigeWaechter.selbstBeendet = false;
+          loadCurrentView();
+        }, 4000);
+      } else if (e.tun === 'neuStarten') {
+        store.set('anzeigeWaechterNeustart', Date.now());
+        app.relaunch();
+        app.exit(0);
+      }
+    } catch (err) {
+      sagen('warn', `Der Eingriff des Anzeige-Waechters ist fehlgeschlagen: ${err.message}`);
+    }
+  }, WAECHTER_TAKT_MS);
+}
+
+// Wenn der Grafikprozess stirbt, startet Chromium ihn selbst neu -- im Protokoll soll es stehen,
+// denn danach ruckelt oder flackert es kurz, und sonst sucht man die Ursache woanders.
+app.on('child-process-gone', (event, details) => {
+  if (!details || details.reason === 'clean-exit') return;
+  if (controller) controller.log('warn', `Ein Hilfsprozess ist weg: ${details.type} (${details.reason}).`);
+});
 
 function loadCurrentView() {
   if (!mainWindow) return;
@@ -706,6 +802,9 @@ app.whenReady().then(() => {
     bildflussMessen,
     // Auslastung fuer die Statusseite -- gemessen in der App, ohne Prozessstart.
     leistungMessen,
+    // Der Waechter ueber die Anzeige: bewacht er, wann kam das letzte Lebenszeichen, musste er
+    // schon eingreifen.
+    anzeigeStand: () => anzeigeWaechter.stand(Date.now()),
     // Der Zustand des SSH-Dienstes fuer die Statusseite. Lesen genuegt und braucht keine
     // erhoehten Rechte -- starten koennte die App ihn nicht, siehe control/sshdienst.js.
     sshLesen: process.platform !== 'win32' ? null : () => sshdienst.lesen(befehlAusfuehren),

@@ -172,6 +172,33 @@ function pruefungen(d = {}) {
     }
   }
 
+  // --- Die Anzeige selbst --------------------------------------------------------------------
+  //
+  // Der Hauptprozess (und damit diese Seite) laeuft auch dann weiter, wenn die Anzeige haengt.
+  // Deshalb ein eigener Posten: Kommen ihre Lebenszeichen, und musste der Waechter eingreifen?
+  // Ein Eingriff ist ein HINWEIS, kein Fehler -- er hat ja geholfen. Aber er soll sichtbar sein:
+  // Wer wissen will, ob die Wand gehangen hat, liest es hier ab.
+  const anz = d.anzeige;
+  if (anz) {
+    const eingriff = anz.letzterEingriff;
+    const BEFUND = { stumm: 'reagierte nicht mehr', ohneBild: 'zeichnete nicht mehr', abgestuerzt: 'war abgestürzt' };
+    const zuletzt = eingriff
+      ? `Zuletzt um ${uhrzeit(eingriff.wann)}: Die Anzeige ${BEFUND[eingriff.befund] || 'hing'} und wurde von selbst zurückgeholt.`
+      : '';
+    if (!anz.bewacht) {
+      p('anzeige', 'Anzeige', 'ok', 'kein Dashboard geladen', 'Bewacht wird nur das Dashboard, nicht die Seiten für Update und Einrichtung.');
+    } else if (typeof anz.letztesZeichenVorMs === 'number' && anz.letztesZeichenVorMs > 20000) {
+      p('anzeige', 'Anzeige', 'fehler', `kein Lebenszeichen seit ${Math.round(anz.letztesZeichenVorMs / 1000)} s`,
+        'Die Anzeige antwortet nicht. Der Wächter lädt sie nach 45 Sekunden von selbst neu. ' + zuletzt);
+    } else if (anz.eingriffe > 0) {
+      p('anzeige', 'Anzeige', 'hinweis', `läuft — ${anz.eingriffe}-mal zurückgeholt seit dem Start`, zuletzt
+        + ' Einzelheiten im Protokoll. Kommt das öfter vor, ist das Design für das Gerät zu schwer oder der Grafiktreiber instabil.');
+    } else {
+      p('anzeige', 'Anzeige', 'ok', 'läuft, kein Hänger seit dem Start',
+        'Die Anzeige meldet sich alle fünf Sekunden. Bleibt das aus oder zeichnet sie nicht mehr, wird sie von selbst neu geladen.');
+    }
+  }
+
   // --- Windows-Sperren -----------------------------------------------------------------------
   //
   // "Nicht möglich" ist KEIN offener Posten. Vorher stand hier dauerhaft "Stand 0 von 2 --

@@ -2738,14 +2738,51 @@ function blendeSetzen(zu, dauerMs) {
 // bleibt das letzte Bild stehen, waehrend alles andere weiterlaeuft (siehe main.js). Das ist
 // abgestellt -- aber falls es je wieder vorkommt, soll es im Protokoll stehen und nicht nur
 // jemandem auffallen, der davorsteht. Gemeldet wird nur auf dem Panel und nur der WECHSEL.
+//
+// "hidden" wird erst nach zwei Sekunden gemeldet -- und nur, wenn es dann noch gilt. Auch beim
+// NEULADEN der Seite (Einstellungen gespeichert, Update) meldet der Browser kurz "hidden", bevor
+// die Seite verschwindet. Bis 1.0.61 stand deshalb bei jedem Speichern "zeichnet nicht mehr" im
+// Protokoll, ohne dass je ein "zeichnet wieder" folgte: zwoelf Fehlalarme, die am 2026-12-08 wie
+// ein Haenger aussahen. Eine Seite, die gerade entladen wird, erlebt die zwei Sekunden nicht.
+let sichtbarkeitGemeldet = 'visible';
+let sichtbarkeitUhr = null;
 function sichtbarkeitMelden() {
   if (!IM_PANEL) return;
-  fetch(`${API}/api/geraet/sichtbarkeit`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ zustand: document.visibilityState, schonerLiegt: !!(schoner && schoner.istSichtbar()) })
-  }).catch(() => {});
+  clearTimeout(sichtbarkeitUhr);
+  const senden = () => {
+    const zustand = document.visibilityState;
+    if (zustand === sichtbarkeitGemeldet) return;
+    sichtbarkeitGemeldet = zustand;
+    fetch(`${API}/api/geraet/sichtbarkeit`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zustand, schonerLiegt: !!(schoner && schoner.istSichtbar()) })
+    }).catch(() => {});
+  };
+  if (document.visibilityState === 'hidden') sichtbarkeitUhr = setTimeout(senden, 2000);
+  else senden();
 }
 document.addEventListener('visibilitychange', sichtbarkeitMelden);
+
+// --- Lebenszeichen an den Waechter im Hauptprozess ----------------------------------------------
+//
+// Alle fuenf Sekunden: "ich lebe", und ob seit dem letzten Zeichen ein Bild gezeichnet wurde.
+// Bleibt das aus, laedt der Hauptprozess die Anzeige neu (control/anzeigewaechter.js) -- eine
+// haengende Wand soll nicht darauf warten, dass jemand davorsteht und es merkt.
+//
+// EIN requestAnimationFrame je Zeichen, keine Dauerschleife: Eine Schleife wuerde den Hauptstrang
+// in jedem Bild wecken, und der ist auf diesem Geraet das Knappste.
+(function lebenszeichenSenden() {
+  if (!IM_PANEL || !window.wallApi || typeof window.wallApi.lebenszeichen !== 'function') return;
+  let bildKam = true;   // das erste Zeichen ohne Vorwurf
+  const zeichen = () => {
+    const d = { bild: bildKam, sichtbar: document.visibilityState === 'visible' };
+    bildKam = false;
+    requestAnimationFrame(() => { bildKam = true; });
+    try { window.wallApi.lebenszeichen(d); } catch (e) { /* der Waechter merkt das Ausbleiben */ }
+  };
+  zeichen();
+  setInterval(zeichen, 5000);
+})();
 
 function applyControlState(state) {
   if (!state) return;

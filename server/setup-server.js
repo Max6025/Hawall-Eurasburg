@@ -97,7 +97,7 @@ function haWebsocketCommand(haUrl, token, message, timeoutMs = 8000) {
 
 function startServer({ port, store, onConfigSaved, getLocalIps, updater, controller, getPanelSize,
   sperrenBericht, gestartetAm, melder, sshLesen, geraetNeustarten, bildflussMessen,
-  leistungMessen }) {
+  leistungMessen, anzeigeStand }) {
   const app = express();
   app.use(express.json({ limit: '15mb' }));
 
@@ -944,6 +944,7 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
         sperren: process.platform === 'win32' && sperrenBericht ? sperrenBericht() : undefined,
         ssh,
         auslastung,
+        anzeige: anzeigeStand ? anzeigeStand() : undefined,
         version: updater ? updater.currentVersion : undefined,
         laeuftSeit: gestartetAm,
         warnungen: letzteWarnungen()

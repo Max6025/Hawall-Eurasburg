@@ -2,6 +2,12 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('wallApi', {
   reloadView: () => ipcRenderer.invoke('reload-view'),
+  // Das Lebenszeichen der Anzeige an den Waechter im Hauptprozess (control/anzeigewaechter.js).
+  // `send`, nicht `invoke`: Es wartet niemand auf eine Antwort, und ein haengender Hauptprozess
+  // soll die Seite nicht mit offenen Versprechen fuellen.
+  lebenszeichen: (d) => ipcRenderer.send('anzeige-lebenszeichen', {
+    bild: !!(d && d.bild), sichtbar: !(d && d.sichtbar === false)
+  }),
   setBrightness: (percent) => ipcRenderer.invoke('set-brightness', percent),
   // Nur ANHEBEN, nie senken -- siehe control/lautstaerke.js. Der Warnton nuetzt nichts, wenn
   // das Geraet stumm an der Wand haengt.
