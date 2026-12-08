@@ -1358,11 +1358,12 @@ function applyTheme() {
 const NOTIFY_ABGANG_MS = 700;      // so lange dauert die Bewegung beim Verschwinden (dashboard.css)
 const NOTIFY_AUFTRITT_MS = 900;
 let notifyStand = {
-  gezeigt: {},     // { entity: text } -- schon gross gezeigt oder weggetippt
+  gezeigt: {},     // { entity: kennung } -- schon gross gezeigt oder weggetippt
   verlangt: {},    // { entity: true } -- durch Antippen der Zeile gross verlangt
-  getoent: {},     // { entity: text } -- dafuer kam der Warnton schon
+  getoent: {},     // { entity: kennung } -- dafuer kam der Warnton schon
+  seit: {},        // { entity: { kennung, seit } } -- "seit wann" ueberlebt den veraenderlichen Teil
   laeuft: null,    // die Entitaet, die gerade gross dasteht
-  zeigt: null      // was der Kasten gerade zeigt: { modus, entity, text, stufe }
+  zeigt: null      // was der Kasten gerade zeigt: { modus, entity, text, kennung, stufe }
 };
 let notifyUhr = null;
 let notifyGehtUhr = null;
@@ -1515,7 +1516,7 @@ function notifyVollbild(a, frisch) {
     tonNachts: !!(config && config.notifyTonNachts),
     panelAus: !!(letzterSteuerungszustand && letzterSteuerungszustand.panelOn === false)
   })) {
-    notifyStand.getoent[a.entity] = a.text;
+    notifyStand.getoent[a.entity] = AnkuendigungModul.kennungVon(a);
     ankuendigungsTonSpielen();
   }
 }
@@ -1565,6 +1566,11 @@ function notifyZeigen(p) {
   }
   const modus = p.vollbild ? 'vollbild' : 'leiste';
   const neuerInhalt = !vorher || vorher.entity !== a.entity || vorher.text !== a.text;
+  // Eine NEUE Meldung ist es nur, wenn sich mehr geaendert hat als der veraenderliche Teil
+  // ([°3°] -> [°2°]): Sonst wird nur der Text getauscht -- kein neues Vollbild, keine neue
+  // Frist, kein Ton.
+  const kennung = AnkuendigungModul.kennungVon(a);
+  const neueMeldung = !vorher || vorher.entity !== a.entity || vorher.kennung !== kennung;
   const neuerModus = !vorher || vorher.modus !== modus;
 
   if (neuerInhalt) notifyInhalt(a);
@@ -1582,9 +1588,11 @@ function notifyZeigen(p) {
     clearTimeout(notifyKommtUhr);
     notifyKommtUhr = setTimeout(() => o.classList.remove('kommt'), NOTIFY_AUFTRITT_MS);
   }
-  notifyStand.zeigt = { modus, entity: a.entity, text: a.text, stufe: a.stufe };
+  notifyStand.zeigt = { modus, entity: a.entity, text: a.text, kennung, stufe: a.stufe };
   if (modus === 'vollbild') {
-    if (neuerModus || neuerInhalt) notifyVollbild(a, true);
+    if (neuerModus || neueMeldung) notifyVollbild(a, true);
+    // Nur der veraenderliche Teil ist anders: neu einpassen, die Frist laeuft weiter.
+    else if (neuerInhalt) notifyVollbild(a, false);
   } else {
     notifyStand.laeuft = null;
     clearTimeout(notifyUhr);
@@ -1594,7 +1602,7 @@ function notifyZeigen(p) {
     // noch einmal zu setzen loest keine Bewegung aus.
     notifyInLeiste();
   }
-  if (neuerModus || neuerInhalt) helligkeitAnpassen();
+  if (neuerModus || neueMeldung) helligkeitAnpassen();
 }
 
 /** Die grosse Ankuendigung ist gelesen (Zeit um oder angetippt): Die naechste kommt, oder die Leiste. */
@@ -1602,7 +1610,7 @@ function notifyGelesen() {
   const z = notifyStand.zeigt;
   clearTimeout(notifyUhr);
   if (z && z.modus === 'vollbild') {
-    notifyStand.gezeigt[z.entity] = z.text;
+    notifyStand.gezeigt[z.entity] = z.kennung;
     delete notifyStand.verlangt[z.entity];
   }
   notifyStand.laeuft = null;
@@ -1629,7 +1637,10 @@ function applyNotify() {
   if (notifyProbe) eintraege.push({ entity: notifyProbe.entity, stufe: notifyProbe.stufe, titel: '' });
   // Was als "nichts anzuzeigen" gilt, steht in dashboard-render.js -- dort auch die
   // Begruendung, warum die Liste laenger ist als nur unknown/unavailable.
-  const aktiv = AnkuendigungModul.aktive(eintraege, zustaende, DashboardRender.ankuendigungsText);
+  const frisch = AnkuendigungModul.aktive(eintraege, zustaende, DashboardRender.ankuendigungsText);
+  const behalten = AnkuendigungModul.seitBehalten(frisch, notifyStand.seit);
+  const aktiv = behalten.aktiv;
+  notifyStand.seit = behalten.merk;
   notifyStand.gezeigt = AnkuendigungModul.gezeigtAufraeumen(notifyStand.gezeigt, aktiv);
   notifyStand.getoent = AnkuendigungModul.gezeigtAufraeumen(notifyStand.getoent, aktiv);
   notifyStand.verlangt = AnkuendigungModul.gezeigtAufraeumen(notifyStand.verlangt, aktiv);

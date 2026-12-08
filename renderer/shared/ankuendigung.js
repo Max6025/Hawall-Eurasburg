@@ -21,6 +21,15 @@
 //
 // Die Sekunden von Stoerung und Warnung sind getrennt einstellbar (vollbildSekunden()).
 //
+// VORRANG: Es ist EIN Kasten, und in ihm steht immer die dringendste. Kommt zu einer
+// Information eine Warnung, ueberdeckt die Warnung sie; eine Stoerung ueberdeckt beide. Ist der
+// Sensor der dringenderen leer, steht die darunter wieder da.
+//
+// DER VERAENDERLICHE TEIL (seit 1.0.61): Was im Text zwischen [° und °] steht, darf sich aendern,
+// OHNE dass daraus eine neue Meldung wird -- "Abholung in [°3°] Tagen" und spaeter
+// "Abholung in [°2°] Tagen" sind DIESELBE Meldung: kein neues Vollbild, kein neuer Ton, nur die
+// Zahl auf der Wand aendert sich. Die Klammern selbst werden nicht angezeigt. Siehe kennung().
+//
 // Die Ankuendigungen kommen AUSSCHLIESSLICH aus Home Assistant (Textsensoren). Die Wand
 // schreibt keine -- sie zeigt nur.
 //
@@ -68,6 +77,23 @@
     stoerung: SVG('<path d="M12 3L1.8 20.5h20.4z"/><path d="M12 9.5v5"/><circle cx="12" cy="17.4" r="1.15" fill="currentColor" stroke="none"/>')
   };
   const HOECHSTENS = 12;
+
+  // Der veraenderliche Teil: [°3°]. Auch das hochgestellte o (º) zaehlt -- auf einer
+  // Handytastatur liegt es neben dem Gradzeichen und sieht genauso aus.
+  const VERAENDERLICH = /\[[°º]([^\]\n]*?)[°º]\]/g;
+
+  /** Der Text, wie er auf der Wand steht: der veraenderliche Teil ohne seine Klammern. */
+  function anzeigeText(text) {
+    return String(text == null ? '' : text).replace(VERAENDERLICH, '$1');
+  }
+
+  /**
+   * Woran eine Meldung wiedererkannt wird: der Text, in dem jeder veraenderliche Teil durch
+   * eine leere Klammer ersetzt ist. Zwei Texte mit derselben Kennung sind dieselbe Meldung.
+   */
+  function kennung(text) {
+    return String(text == null ? '' : text).replace(VERAENDERLICH, '[°°]');
+  }
   const KENNUNG = /^[a-z_]+\.[a-z0-9_]+$/;
 
   /**
@@ -110,17 +136,45 @@
     const raus = [];
     for (const e of (eintraege || [])) {
       const s = (statesById || {})[e.entity];
-      const text = textVon(s ? s.state : '');
-      if (!text) continue;
+      const roh = textVon(s ? s.state : '');
+      if (!roh) continue;
+      const text = anzeigeText(roh);
       const seit = s && s.last_changed ? Date.parse(s.last_changed) : NaN;
       raus.push({
         entity: e.entity, stufe: e.stufe, rang: STUFEN[e.stufe].rang,
-        titel: e.titel || STUFEN[e.stufe].name, text,
+        titel: e.titel || STUFEN[e.stufe].name, text, kennung: kennung(roh),
         seit: Number.isFinite(seit) ? seit : 0
       });
     }
-    raus.sort((a, b) => (b.rang - a.rang) || (b.seit - a.seit) || a.entity.localeCompare(b.entity));
-    return raus;
+    return ordnen(raus);
+  }
+
+  function ordnen(aktiv) {
+    return aktiv.sort((a, b) => (b.rang - a.rang) || (b.seit - a.seit) || a.entity.localeCompare(b.entity));
+  }
+
+  /** Die Kennung einer aktiven Ankuendigung (ohne veraenderlichen Teil ist das ihr Text). */
+  function kennungVon(a) {
+    return a.kennung != null ? a.kennung : a.text;
+  }
+
+  /**
+   * "Seit wann" bleibt stehen, wenn sich nur der veraenderliche Teil aendert: Home Assistant
+   * meldet dann zwar eine neue Aenderungszeit, aber es ist dieselbe Meldung -- sie soll weder
+   * "seit eben" behaupten noch sich in der Reihenfolge vordraengeln.
+   *
+   * `merk` ist { entity: { kennung, seit } } vom letzten Durchlauf. Zurueck: die Liste mit den
+   * gemerkten Zeiten (neu geordnet) und der Merkzettel fuer das naechste Mal.
+   */
+  function seitBehalten(aktiv, merk) {
+    const neu = {};
+    const raus = (aktiv || []).map(a => {
+      const m = (merk || {})[a.entity];
+      const seit = (m && m.kennung === kennungVon(a) && m.seit > 0) ? m.seit : a.seit;
+      neu[a.entity] = { kennung: kennungVon(a), seit };
+      return Object.assign({}, a, { seit });
+    });
+    return { aktiv: ordnen(raus), merk: neu };
   }
 
   /**
@@ -149,7 +203,7 @@
     // Schoner, darf das allein die Stoerung -- die Warnung wartet dort als Zeile, bis jemand
     // aufweckt.
     const offen = aktiv.filter(a => verlangt[a.entity] || (
-      STUFEN[a.stufe].gross && gezeigt[a.entity] !== a.text
+      STUFEN[a.stufe].gross && gezeigt[a.entity] !== kennungVon(a)
       && (!schoner || STUFEN[a.stufe].schoner === 'vollbild')));
 
     let vollbild = null;
@@ -162,7 +216,7 @@
       vollbild = offen[0];
     }
 
-    // Was ueberhaupt zu sehen sein darf: Im Schoner keine Information.
+    // Was ueberhaupt zu sehen sein darf (keine Stufe ist derzeit im Schoner unsichtbar).
     const sichtbar = aktiv.filter(a => !schoner || STUFEN[a.stufe].schoner !== 'nichts');
     const leiste = vollbild ? null : (sichtbar[0] || null);
     const gezeigteDavon = vollbild || leiste;
@@ -231,16 +285,16 @@
   function tonFaellig(d) {
     if (!d || !d.ankuendigung || !STUFEN[d.ankuendigung.stufe].ton) return false;
     if (d.tonAn === false) return false;
-    // Fuer denselben Wortlaut nur einmal: Wer die Zeile antippt, um nachzulesen, loest keinen
-    // zweiten Alarm aus.
-    if ((d.getoent || {})[d.ankuendigung.entity] === d.ankuendigung.text) return false;
+    // Fuer dieselbe Meldung nur einmal: Wer die Zeile antippt, um nachzulesen, loest keinen
+    // zweiten Alarm aus -- und ein Zaehler im veraenderlichen Teil auch nicht.
+    if ((d.getoent || {})[d.ankuendigung.entity] === kennungVon(d.ankuendigung)) return false;
     // Nachts (Panel aus) nur, wenn es ausdruecklich so eingestellt ist.
     if (d.panelAus && !d.tonNachts) return false;
     return true;
   }
 
   const api = { STUFEN, REIHENFOLGE, ZEICHEN, HOECHSTENS, SEKUNDEN_VORGABE, liste, aktive, plan, vollbildSekunden,
-    gezeigtAufraeumen, nachAufwecken, form, tonFaellig };
+    gezeigtAufraeumen, nachAufwecken, form, tonFaellig, anzeigeText, kennung, kennungVon, seitBehalten };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.AnkuendigungModul = api;
 })(typeof window !== 'undefined' ? window : globalThis);

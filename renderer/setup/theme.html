@@ -178,6 +178,14 @@
       angezeigt, nicht ausgeführt. Ein kurzer Satz steht mittig wie ein Plakat, ein längerer
       Text linksbündig und entsprechend kleiner. Ein <code>input_text</code> fasst in Home
       Assistant höchstens 255 Zeichen.</p>
+    <p class="hint-text"><strong>Veränderlicher Teil</strong>: Was zwischen <code>[°</code> und
+      <code>°]</code> steht, darf sich ändern, ohne dass daraus eine neue Meldung wird. Aus
+      <code>Abholung in [°3°] Tagen</code> wird später <code>Abholung in [°2°] Tagen</code> – auf
+      der Wand ändert sich nur die Zahl, ohne neues Vollbild und ohne Ton. Die Klammern selbst
+      werden nicht angezeigt, nur ihr Inhalt.</p>
+    <p class="hint-text"><strong>Vorrang</strong>: Sind mehrere Text-Helfer gefüllt, steht die
+      dringendste Meldung da – Störung vor Warnung vor Information. Ist ihr Helfer leer, kommt
+      die darunter wieder zum Vorschein.</p>
     <p class="hint-text">Als leer gelten auch die üblichen Platzhalter (<code>unknown</code>,
       <code>unavailable</code>, <code>keine</code>, <code>-</code>) – und der Tippfehler
       <code>unknow</code>, sonst stünde das Wort bildschirmfüllend an der Wand.</p>

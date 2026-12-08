@@ -220,6 +220,113 @@ test('Der Warnton: nur bei der Stoerung, einmal je Wortlaut, nachts nur auf Wuns
   assert.strictEqual(A.tonFaellig(null), false);
 });
 
+test('Vorrang: Die Warnung ueberdeckt die Information, die Stoerung beide -- und danach zurueck', () => {
+  const durch = (a) => Object.fromEntries(a.map(x => [x.entity, x.kennung]));
+  // Nur die Information: Sie steht in der Zeile.
+  let a = aktiv({ info: 'Paket' });
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false }).leiste.entity, 'input_text.info');
+  // Eine Warnung kommt dazu: gross, dann in der Zeile -- die Information ist ueberdeckt.
+  a = aktiv({ info: 'Paket', warnung: 'Waschmaschine' });
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false }).vollbild.entity, 'input_text.warnung');
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: durch(a), schonerLiegt: false }).leiste.entity, 'input_text.warnung');
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: true }).leiste.entity, 'input_text.warnung');
+  // Die Stoerung ueberdeckt beide.
+  a = aktiv({ info: 'Paket', warnung: 'Waschmaschine', stoerung: 'Tor offen' });
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: durch(a), schonerLiegt: false }).leiste.entity, 'input_text.stoerung');
+  // Stoerung leer: wieder die Warnung. Warnung leer: wieder die Information.
+  a = aktiv({ info: 'Paket', warnung: 'Waschmaschine' });
+  assert.strictEqual(A.plan({ aktiv: a, gezeigt: durch(a), schonerLiegt: false }).leiste.entity, 'input_text.warnung');
+  a = aktiv({ info: 'Paket' });
+  const zurueck = A.plan({ aktiv: a, gezeigt: {}, schonerLiegt: false });
+  assert.strictEqual(zurueck.vollbild, null);
+  assert.strictEqual(zurueck.leiste.entity, 'input_text.info');
+});
+
+// --- Der veraenderliche Teil [°...°] ------------------------------------------------------------
+//
+// Gewuenscht am 2026-12-08: Steht etwas in [°3°] und kommt derselbe Text mit [°2°], ist das
+// KEINE neue Meldung -- nur der Text aendert sich. Angezeigt wird der Inhalt, nicht die Klammer.
+
+test('Angezeigt wird der Inhalt der Klammer, nicht die Klammer', () => {
+  assert.strictEqual(A.anzeigeText('Abholung in [°3°] Tagen'), 'Abholung in 3 Tagen');
+  assert.strictEqual(A.anzeigeText('[°12:30°] Uhr – noch [°5°] Minuten'), '12:30 Uhr – noch 5 Minuten');
+  assert.strictEqual(A.anzeigeText('Leer: [°°].'), 'Leer: .');
+  // Das hochgestellte o der Handytastatur zaehlt wie das Gradzeichen.
+  assert.strictEqual(A.anzeigeText('noch [º3º] Tage'), 'noch 3 Tage');
+  // Ohne Klammer bleibt alles, wie es ist -- auch ein einzelnes Gradzeichen.
+  assert.strictEqual(A.anzeigeText('Draußen sind -3 °C [Keller]'), 'Draußen sind -3 °C [Keller]');
+  const a = aktiv({ warnung: 'Abholung in [°3°] Tagen' })[0];
+  assert.strictEqual(a.text, 'Abholung in 3 Tagen');
+  assert.strictEqual(a.kennung, 'Abholung in [°°] Tagen');
+});
+
+test('Aendert sich nur der Teil in der Klammer, ist es dieselbe Meldung', () => {
+  assert.strictEqual(A.kennung('Abholung in [°3°] Tagen'), A.kennung('Abholung in [°2°] Tagen'));
+  assert.notStrictEqual(A.kennung('Abholung in [°3°] Tagen'), A.kennung('Lieferung in [°3°] Tagen'));
+  // Ohne Klammer ist eine andere Zahl ein anderer Text -- und damit eine neue Meldung.
+  assert.notStrictEqual(A.kennung('Abholung in 3 Tagen'), A.kennung('Abholung in 2 Tagen'));
+
+  // Die Warnung stand schon gross da; jetzt zaehlt die Zahl herunter: kein neues Vollbild.
+  const drei = aktiv({ warnung: 'Abholung in [°3°] Tagen' });
+  const gezeigt = { 'input_text.warnung': drei[0].kennung };
+  const zwei = aktiv({ warnung: 'Abholung in [°2°] Tagen' });
+  const p = A.plan({ aktiv: zwei, gezeigt, schonerLiegt: false });
+  assert.strictEqual(p.vollbild, null);
+  assert.strictEqual(p.leiste.text, 'Abholung in 2 Tagen');
+  // Aendert sich der Rest, kommt sie wieder gross.
+  const anders = aktiv({ warnung: 'Lieferung in [°2°] Tagen' });
+  assert.strictEqual(A.plan({ aktiv: anders, gezeigt, schonerLiegt: false }).vollbild.entity, 'input_text.warnung');
+
+  // Und kein zweiter Warnton bei der Stoerung.
+  const s3 = aktiv({ stoerung: 'Tor offen seit [°20°] Minuten' })[0];
+  const s2 = aktiv({ stoerung: 'Tor offen seit [°25°] Minuten' })[0];
+  assert.strictEqual(A.tonFaellig({ ankuendigung: s2, getoent: { 'input_text.stoerung': A.kennungVon(s3) } }), false);
+  assert.strictEqual(A.tonFaellig({ ankuendigung: s2, getoent: {} }), true);
+});
+
+test('"Seit wann" bleibt stehen, wenn nur der veraenderliche Teil wechselt', () => {
+  const eintraege = [{ entity: 'input_text.a', stufe: 'warnung', titel: '' }, { entity: 'input_text.b', stufe: 'warnung', titel: '' }];
+  const text = (x) => String(x || '').trim();
+  const frueh = '2026-12-08T08:00:00Z', mittel = '2026-12-08T09:00:00Z', spaet = '2026-12-08T10:00:00Z';
+  let r = A.seitBehalten(A.aktive(eintraege, {
+    'input_text.a': { state: 'Abholung in [°3°] Tagen', last_changed: frueh },
+    'input_text.b': { state: 'Trockner fertig', last_changed: mittel }
+  }, text), {});
+  assert.deepStrictEqual(r.aktiv.map(a => a.entity), ['input_text.b', 'input_text.a']);
+  // Der Zaehler laeuft: Home Assistant meldet eine neue Zeit -- die Meldung behaelt ihre alte
+  // und draengelt sich nicht vor.
+  r = A.seitBehalten(A.aktive(eintraege, {
+    'input_text.a': { state: 'Abholung in [°2°] Tagen', last_changed: spaet },
+    'input_text.b': { state: 'Trockner fertig', last_changed: mittel }
+  }, text), r.merk);
+  assert.deepStrictEqual(r.aktiv.map(a => a.entity), ['input_text.b', 'input_text.a']);
+  assert.strictEqual(r.aktiv[1].seit, Date.parse(frueh));
+  assert.strictEqual(r.aktiv[1].text, 'Abholung in 2 Tagen');
+  // Ein anderer Text ist eine neue Meldung mit neuer Zeit.
+  r = A.seitBehalten(A.aktive(eintraege, {
+    'input_text.a': { state: 'Lieferung in [°2°] Tagen', last_changed: spaet },
+    'input_text.b': { state: 'Trockner fertig', last_changed: mittel }
+  }, text), r.merk);
+  assert.deepStrictEqual(r.aktiv.map(a => a.entity), ['input_text.a', 'input_text.b']);
+  // Was leer geworden ist, steht nicht mehr auf dem Merkzettel.
+  r = A.seitBehalten([], r.merk);
+  assert.deepStrictEqual(r.merk, {});
+});
+
+test('Die Anzeige tauscht bei derselben Meldung nur den Text -- ohne neue Frist und ohne Ton', () => {
+  const seite = lies('renderer', 'dashboard.html');
+  const zeigen = seite.slice(seite.indexOf('function notifyZeigen(p)'), seite.indexOf('function notifyGelesen()'));
+  assert.match(zeigen, /const neueMeldung = !vorher \|\| vorher\.entity !== a\.entity \|\| vorher\.kennung !== kennung;/);
+  assert.match(zeigen, /if \(neuerModus \|\| neueMeldung\) notifyVollbild\(a, true\);/);
+  assert.match(zeigen, /else if \(neuerInhalt\) notifyVollbild\(a, false\);/);
+  // Gemerkt wird die Kennung, nicht der Wortlaut -- sonst waere [°2°] nach [°3°] "noch nicht gezeigt".
+  assert.match(seite, /notifyStand\.gezeigt\[z\.entity\] = z\.kennung;/);
+  assert.match(seite, /notifyStand\.getoent\[a\.entity\] = AnkuendigungModul\.kennungVon\(a\);/);
+  assert.match(seite, /AnkuendigungModul\.seitBehalten\(frisch, notifyStand\.seit\)/);
+  // Und die Einstellungsseite erklaert es.
+  assert.match(lies('renderer', 'setup', 'theme.html'), /Veränderlicher Teil/);
+});
+
 test('Ein kurzer Satz steht mittig, Absaetze und Listen linksbuendig', () => {
   assert.strictEqual(A.form('Paket vor der Tür'), 'kurz');
   assert.strictEqual(A.form('Zeile eins\nZeile zwei'), 'kurz');
