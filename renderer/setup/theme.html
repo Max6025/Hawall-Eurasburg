@@ -134,7 +134,7 @@
     <details class="einstellungsblock">
       <summary>
         <span class="eb-titel">Ankündigungen</span>
-        <span class="eb-unter">Texte aus Home Assistant – als Information, Wichtig oder Störung</span>
+        <span class="eb-unter">Texte aus Home Assistant – als Störung, Warnung oder Information</span>
       </summary>
       <div class="eb-inhalt">
     <p class="note">Ankündigungen kommen <strong>ausschließlich aus Home Assistant</strong>: Steht in
@@ -150,13 +150,23 @@
     <p class="hint-text">Die Überschrift ist freiwillig – ohne sie steht dort der Name der Stufe.
       Unter jeder Zeile steht, was der Helfer gerade enthält und ob das als Ankündigung zählt.</p>
 
-    <label>Sekunden im Vollbild, bevor sie nach unten wandert</label>
-    <input type="number" id="notifySekunden" min="0" max="600" step="5" value="20" style="max-width:140px;">
-    <p class="hint-text">Eine Ankündigung erscheint zuerst bildschirmfüllend, der Text so groß, wie
-      er hineinpasst. Danach wandert sie in die untere Leiste und bleibt dort als eine Zeile
-      stehen, solange der Helfer Text enthält; die Karte dort (meist die Uhr) weicht so lange.
-      Antippen im Vollbild heißt „gelesen“, Antippen der Zeile holt den ganzen Text zurück.
-      <strong>0 heißt: bleibt groß, bis jemand tippt.</strong></p>
+    <label>Sekunden bildschirmfüllend, bevor sie von selbst nach unten wandert</label>
+    <div class="row2">
+      <div>
+        <label for="notifySekundenStoerung" style="margin-top:0.3rem;">Störung</label>
+        <input type="number" id="notifySekundenStoerung" min="3" max="600" step="1" value="30">
+      </div>
+      <div>
+        <label for="notifySekundenWarnung" style="margin-top:0.3rem;">Warnung</label>
+        <input type="number" id="notifySekundenWarnung" min="3" max="600" step="1" value="15">
+      </div>
+    </div>
+    <p class="hint-text">Störung und Warnung füllen zuerst den Bildschirm, der Text so groß, wie er
+      hineinpasst. Nach ihrer Zeit wandern sie von selbst in die untere Leiste und bleiben dort
+      als Zeile, bis der Text-Helfer leer ist – dann fahren sie weg. Die Karte in der Leiste
+      (meist die Uhr) weicht so lange. Eine Information steht von Anfang an nur als Zeile da.
+      Antippen im Vollbild schickt sie sofort nach unten; Antippen der Zeile zeigt den ganzen
+      Text.</p>
 
     <label class="haken-zeile"><input type="checkbox" id="notifyTon" style="width:auto; margin-right:0.5rem;">Warnton, wenn eine Störung erscheint</label>
     <label class="haken-zeile"><input type="checkbox" id="notifyTonNachts" style="width:auto; margin-right:0.5rem;">Den Warnton auch nachts spielen, wenn das Panel abgeschaltet ist</label>

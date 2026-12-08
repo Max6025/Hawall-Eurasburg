@@ -17,7 +17,8 @@ async function load() {
     });
   }
   ankuendigungenEinrichten(configRes, textEntitiesRes.ok ? textEntitiesRes.entities : []);
-  $('notifySekunden').value = configRes.notifySekunden === undefined ? 20 : configRes.notifySekunden;
+  $('notifySekundenStoerung').value = configRes.notifySekundenStoerung || 30;
+  $('notifySekundenWarnung').value = configRes.notifySekundenWarnung || 15;
   $('notifyTon').checked = configRes.notifyTon !== false;
   $('notifyTonNachts').checked = !!configRes.notifyTonNachts;
   $('batteryThreshold').value = configRes.batteryThreshold || 20;
@@ -168,7 +169,8 @@ function alleFelder() {
     rueckkehrSekunden: zahl('rueckkehrSekunden', 90),
     sunEntity: $('sunEntity').value,
     ankuendigungen: ankuendigungenLesen(),
-    notifySekunden: zahl('notifySekunden', 20),
+    notifySekundenStoerung: zahl('notifySekundenStoerung', 30),
+    notifySekundenWarnung: zahl('notifySekundenWarnung', 15),
     notifyTon: $('notifyTon').checked,
     notifyTonNachts: $('notifyTonNachts').checked,
     batteryThreshold: zahl('batteryThreshold', 20),
@@ -401,11 +403,11 @@ if (wmPruefen) {
 
 // --- Ankuendigungen: Text-Helfer den Stufen zuordnen ---------------------------------------
 //
-// Seit 1.0.59 mehrere Text-Helfer, jeder mit einer Stufe (Information, Wichtig, Stoerung).
+// Seit 1.0.59 mehrere Text-Helfer, jeder mit einer Stufe (Stoerung, Warnung, Information).
 // Die Stufen und ihre Beschreibung kommen aus shared/ankuendigung.js -- derselben Datei, nach
 // der die Wand entscheidet. Eine zweite Aufzaehlung hier wuerde irgendwann etwas anderes
 // versprechen, als dort passiert.
-const STUFEN_FARBE = { info: '#7fb2ff', wichtig: '#f6c85a', stoerung: '#ff7a66' };
+const STUFEN_FARBE = { info: '#7fb2ff', warnung: '#f6c85a', stoerung: '#ff7a66' };
 let ankuendigungsHelfer = [];      // alle input_text aus Home Assistant: { entity_id, name, zustand }
 
 function ankuendigungenEinrichten(config, helfer) {
@@ -416,7 +418,7 @@ function ankuendigungenEinrichten(config, helfer) {
   if (!A || !stufen || !liste) return;
 
   // Die drei Stufen erklaeren -- und jede laesst sich auf der Wand ausprobieren.
-  stufen.innerHTML = A.REIHENFOLGE.map(k => `
+  stufen.innerHTML = A.REIHENFOLGE.slice().reverse().map(k => `
     <div class="stufe" style="--sf:${STUFEN_FARBE[k]}">
       ${A.ZEICHEN[k]}
       <div class="stufe-text"><b>${A.STUFEN[k].name}</b><span>${A.STUFEN[k].kurz}</span></div>
@@ -437,7 +439,7 @@ function ankuendigungenEinrichten(config, helfer) {
       } else {
         ziel.className = 'result ok';
         ziel.textContent = b.dataset.stufe === 'info'
-          ? 'Läuft 20 Sekunden lang. Liegt der Bildschirmschoner, erscheint eine Information erst nach dem Antippen der Wand – genau das ist ihre Stufe.'
+          ? 'Läuft 20 Sekunden lang als Zeile unten. Liegt der Bildschirmschoner, ist eine Information nicht zu sehen – erst nach dem Antippen der Wand.'
           : 'Läuft 20 Sekunden lang auf der Wand – eine Probe, sie landet nicht in Home Assistant.';
       }
     } catch (e) {

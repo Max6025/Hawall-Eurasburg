@@ -451,11 +451,14 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
         ankuendigungen: store.get('ankuendigungen'),
         notifyEntity: store.get('notifyEntity'), notifyTitel: store.get('notifyTitel')
       }),
+      // Wie lange Stoerung und Warnung gross bleiben, bevor sie von selbst in die Leiste
+      // wandern -- getrennt. Wer nur die EINE Zahl von frueher hat, bekommt sie fuer beide.
+      notifySekundenStoerung: Ankuendigung.vollbildSekunden('stoerung', {
+        notifySekundenStoerung: store.get('notifySekundenStoerung'), notifySekunden: store.get('notifySekunden') }),
+      notifySekundenWarnung: Ankuendigung.vollbildSekunden('warnung', {
+        notifySekundenWarnung: store.get('notifySekundenWarnung'), notifySekunden: store.get('notifySekunden') }),
       notifyTon: store.get('notifyTon') !== false,
       notifyTonNachts: store.get('notifyTonNachts') === true,
-      // Wie lange die Ankuendigung gross bleibt, bevor sie in die Leiste wandert.
-      // 0 heisst ausdruecklich: bleibt gross.
-      notifySekunden: store.get('notifySekunden') === undefined ? 20 : store.get('notifySekunden'),
       // Nie unter das Mindestmass: Ein alter, tiefer Wert aus der Zeit davor darf nicht
       // stillschweigend weitergelten.
       batteryThreshold: Math.max(SCHWELLE_MINDESTENS, store.get('batteryThreshold') || 20),
@@ -511,7 +514,8 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     const {
       haUrl, token, title, entities, layout, sunEntity,
       notifyEntity, batteryThreshold, batterySound, batteryVolume, nightModeEnabled, nightStart, nightEnd, nightModeForceOn,
-      notifyTitel, notifySekunden, systemWachhalten, ankuendigungen, notifyTon, notifyTonNachts,
+      notifyTitel, systemWachhalten, ankuendigungen, notifyTon, notifyTonNachts,
+      notifySekundenStoerung, notifySekundenWarnung,
       wartungsmelderUrl, wartungsmelderSchluessel,
       debugModus,
       hintergrundBewegung, rueckkehrSekunden, desktopHintergrund, anlassDesign, anlassTon, anlassLautstaerke,
@@ -537,9 +541,14 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     if (ankuendigungen !== undefined) {
       store.set('ankuendigungen', Ankuendigung.liste({ ankuendigungen: Array.isArray(ankuendigungen) ? ankuendigungen : [] }));
     }
+    if (notifySekundenStoerung !== undefined) {
+      store.set('notifySekundenStoerung', Ankuendigung.vollbildSekunden('stoerung', { notifySekundenStoerung }));
+    }
+    if (notifySekundenWarnung !== undefined) {
+      store.set('notifySekundenWarnung', Ankuendigung.vollbildSekunden('warnung', { notifySekundenWarnung }));
+    }
     if (notifyTon !== undefined) store.set('notifyTon', !!notifyTon);
     if (notifyTonNachts !== undefined) store.set('notifyTonNachts', !!notifyTonNachts);
-    if (notifySekunden !== undefined) store.set('notifySekunden', Math.max(0, Math.min(600, parseInt(notifySekunden, 10) || 0)));
     if (batteryThreshold !== undefined) {
       // Unter zwanzig Prozent bleibt keine Reserve mehr, um in Ruhe zu reagieren -- und ein
       // Feld, das 5 annimmt und dann doch bei 20 warnt, waere schlimmer als eine Grenze.
