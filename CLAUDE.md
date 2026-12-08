@@ -79,15 +79,18 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   Fenster bis zum Neustart von Hand hinterlassen).
   1. **`control/anzeigewaechter.js`** entscheidet (reine Funktion, `pruefen()`), `main.js`
      (`anzeigeBewachen()`) führt aus. Das Dashboard schickt alle 5 s ein Lebenszeichen
-     (`wallApi.lebenszeichen`) samt „seitdem wurde ein Bild gezeichnet“. 45 s stumm → Renderer
-     beenden und neu laden; 90 s ohne Bild → neu laden, dann beenden. Meldet sich die Seite danach
-     nicht binnen 25 s, der nächste Versuch; nach zwei Versuchen → App-Neustart, höchstens einer je
-     30 min (`anzeigeWaechterNeustart` im Speicher), dazwischen alle 5 min ein Versuch.
-     **Der Renderer wird mit `process.kill(pid)` beendet, nicht nur mit
-     `forcefullyCrashRenderer()`:** Im ersten Gerätetest (1.0.62, Renderer per `NtSuspendProcess`
-     angehalten) blieb danach ein Fenster ohne Prozess und ohne Seite zurück, zweimal
-     hintereinander — erst der App-Neustart nach drei Minuten half. Der dauert am Gerät eine
-     Sekunde und ist der Schritt, der bewiesen funktioniert.
+     (`wallApi.lebenszeichen`) samt „seitdem wurde ein Bild gezeichnet“. **45 s stumm → die App
+     startet neu** (`app.relaunch()`, am Gerät eine Sekunde). 90 s Lebenszeichen ohne Bild → Seite
+     neu laden, dann App-Neustart. Absturz des Renderers → Seite neu laden; meldet sie sich nicht
+     binnen 25 s, App-Neustart. Bremse: drei Neustarts ohne Wartezeit je 30 min, danach einer je
+     10 min (`anzeigeWaechterNeustarts` im Speicher).
+     **Nicht wieder „erst den Renderer beenden und die Seite neu laden“ einbauen:** Im Gerätetest
+     (Renderer per `NtSuspendProcess` angehalten) blieb danach vier von vier Malen ein Fenster
+     OHNE Prozess und ohne Seite zurück — mit `forcefullyCrashRenderer()` (1.0.62) wie mit
+     `process.kill(pid)` (1.0.63); das Neuladen hing, Chromium meldete 34 s später „reagiert
+     nicht“. Geholfen hat jedes Mal nur der App-Neustart. Und: Eine Sperre „ein Neustart je
+     30 min“ (1.0.62/63) ließ die Wand im zweiten Test minutenlang tot — der erste Test hatte
+     den einen Neustart verbraucht.
   2. **Kein Hänger ist:** ausgeschaltetes Panel und laufende Wartung (kein Bild erwartet), eine
      Lücke im eigenen Takt (Gerät schlief), andere Seiten als das Dashboard, die Frist nach dem
      Laden. Wer hier etwas ändert: Ein Wächter, der die Wand grundlos neu lädt, ist schlimmer als
@@ -98,7 +101,7 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
      und `panelsteuerung.log` („Die Anzeige antwortet seit 45 Sekunden nicht mehr …“).
      **Nachstellen am Gerät** ohne eigene Route: den Renderer-Prozess per SSH anhalten
      (`werkzeuge/anzeige-anhalten.ps1`, `NtSuspendProcess`) — nach rund 50 s muss die Wand von
-     selbst wieder da sein. Der Fall „lebt, zeichnet aber nicht“ ist nur als Logik getestet.
+     selbst wieder da sein (neuer Hauptprozess). Der Fall „lebt, zeichnet aber nicht“ ist nur als Logik getestet.
   5. **Falsche Fährten von diesem Abend**, damit sie niemand noch einmal verfolgt:
      - „Die Anzeige hält sich für verdeckt und zeichnet nicht mehr“ stand bis 1.0.61 bei JEDEM
        Neuladen der Seite im Protokoll (Einstellungen gespeichert, Update) — der Browser meldet
@@ -1940,7 +1943,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-799 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+798 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 

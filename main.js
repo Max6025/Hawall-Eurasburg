@@ -132,7 +132,7 @@ async function gesundAbwarten(versuche = 20, abstand = 3000) {
 // zurueck. Die Entscheidung steht in control/anzeigewaechter.js, ausgefuehrt wird in
 // anzeigeBewachen() weiter unten. Der Zeitpunkt des letzten App-Neustarts ueberlebt im Speicher,
 // sonst gaebe es die Sperre gegen Dauerneustarts nach dem Neustart nicht mehr.
-const anzeigeWaechter = new AnzeigeWaechter({ letzterNeustart: store.get('anzeigeWaechterNeustart') });
+const anzeigeWaechter = new AnzeigeWaechter({ neustarts: store.get('anzeigeWaechterNeustarts') });
 
 const vordergrund = new Vordergrund({
   log: (stufe, text) => { if (controller) controller.log(stufe, text); }
@@ -521,12 +521,8 @@ function anzeigeBewachen(fenster) {
   wc.on('render-process-gone', (event, details) => {
     const grund = details && details.reason;
     if (grund === 'clean-exit') return;
-    // Hat der Waechter ihn selbst beendet, steht das schon im Protokoll.
-    if (!anzeigeWaechter.selbstBeendet) {
-      anzeigeWaechter.abgestuerzt(Date.now(), grund);
-      sagen('warn', `Der Prozess der Anzeige ist weg (${grund || 'unbekannt'}) -- sie wird neu geladen.`);
-    }
-    anzeigeWaechter.selbstBeendet = false;
+    anzeigeWaechter.abgestuerzt(Date.now(), grund);
+    sagen('warn', `Der Prozess der Anzeige ist weg (${grund || 'unbekannt'}) -- sie wird neu geladen.`);
     setTimeout(() => { if (mainWindow && !mainWindow.isDestroyed()) loadCurrentView(); }, 1000);
   });
 
@@ -558,26 +554,10 @@ function anzeigeBewachen(fenster) {
         mainWindow.show();
         mainWindow.focus();
         loadCurrentView();
-      } else if (e.tun === 'beenden') {
-        anzeigeWaechter.selbstBeendet = true;
-        // Den Prozess DIREKT beenden. `forcefullyCrashRenderer()` allein hat am 2026-12-08 am
-        // Geraet nicht gereicht: Bei einem angehaltenen Renderer blieb das Fenster ohne Prozess
-        // und ohne Seite, bis der App-Neustart half. TerminateProcess wirkt auch auf einen
-        // Prozess, der keinen einzigen Befehl mehr ausfuehrt.
-        const pid = wc.getOSProcessId();
-        let beendet = false;
-        try { if (pid) { process.kill(pid); beendet = true; } } catch (err) { /* schon weg */ }
-        if (!beendet) wc.forcefullyCrashRenderer();
-        // Kommt das Ereignis `render-process-gone` nicht (der Prozess war schon weg), laedt
-        // niemand neu -- deshalb hier noch einmal, spaet genug, dass es das Ereignis nicht
-        // ueberholt.
-        setTimeout(() => {
-          if (!mainWindow || mainWindow.isDestroyed() || !anzeigeWaechter.selbstBeendet) return;
-          anzeigeWaechter.selbstBeendet = false;
-          loadCurrentView();
-        }, 4000);
       } else if (e.tun === 'neuStarten') {
-        store.set('anzeigeWaechterNeustart', Date.now());
+        store.set('anzeigeWaechterNeustarts', anzeigeWaechter.neustarts);
+        // Den haengenden Prozess mitnehmen -- nach bestem Bemuehen; die App geht ohnehin.
+        try { const pid = wc.getOSProcessId(); if (pid) process.kill(pid); } catch (err) { /* schon weg */ }
         app.relaunch();
         app.exit(0);
       }

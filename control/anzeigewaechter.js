@@ -27,19 +27,22 @@
  *                haengt). Genau so stand am 2026-11-28 das letzte Bild an der Wand, waehrend die
  *                App Toene spielte.
  *
- * WAS ER TUT -- in Stufen, damit ein Irrtum billig bleibt:
+ * WAS ER TUT
  *
- *   1. ohneBild: Seite neu laden. stumm: Renderer beenden (eine haengende Seite nimmt kein
- *      Neuladen an) -- main.js laedt danach neu.
- *   2. Nach einem Eingriff muss sich die Seite binnen NACHFRIST_MS melden. Hilft es
- *      VERSUCHE-mal innerhalb von FENSTER_MS nicht: die ganze App neu starten. Das erneuert auch
- *      den Grafikprozess, dauert am Geraet eine Sekunde und hat am 2026-12-08 als Einziges
- *      geholfen, als der Renderer angehalten war.
- *   3. Hoechstens ein App-Neustart je NEUSTART_SPERRE_MS -- sonst startet ein Geraet, bei dem
- *      etwas grundsaetzlich nicht stimmt, in Dauerschleife neu, und dann ist auch die
- *      Weboberflaeche nie lange genug da, um nachzusehen. Solange die Sperre gilt, wird die
- *      Seite nur noch alle RUHE_MS angefasst: Ist das Geraet ueberlastet (2026-12-05: 327
- *      PowerShell-Prozesse), macht staendiges Neuladen es schlimmer.
+ *   stumm     -> die ganze App neu starten. Das dauert am Geraet eine Sekunde und ist der EINZIGE
+ *                Weg, der am 2026-12-08 nachweislich geholfen hat: Im Geraetetest (Renderer per
+ *                NtSuspendProcess angehalten) liess sowohl `forcefullyCrashRenderer()` (1.0.62)
+ *                als auch das direkte Beenden des Prozesses (1.0.63) ein Fenster OHNE Prozess und
+ *                ohne Seite zurueck -- das Neuladen danach blieb haengen, vier von vier Malen.
+ *                Nicht wieder "erst die Seite versuchen" einbauen, ohne es am Geraet zu belegen.
+ *   ohneBild  -> erst die Seite neu laden (sie lebt ja und nimmt das an), dann die App.
+ *   Absturz   -> main.js laedt die Seite neu; meldet sie sich nicht binnen NACHFRIST_MS, gilt sie
+ *                als stumm.
+ *
+ *   Gegen Dauerschleifen: hoechstens SCHNELLE_NEUSTARTS App-Neustarts in NEUSTART_FENSTER_MS,
+ *   danach nur noch einer je NEUSTART_RUHE_MS. Ein Geraet, bei dem etwas grundsaetzlich nicht
+ *   stimmt, soll nicht im Minutentakt neu starten -- sonst ist auch die Weboberflaeche nie lange
+ *   genug da, um nachzusehen. Die Zeitpunkte ueberleben den Neustart im Speicher (main.js).
  *
  * WAS ER NICHT FUER EINEN HAENGER HAELT
  *
@@ -58,17 +61,16 @@ const TAKT_MS = 5000;                 // so oft kommt ein Lebenszeichen, so oft 
 const STILLE_MS = 45000;              // so lange ohne Lebenszeichen: die Seite haengt
 const OHNE_BILD_MS = 90000;           // so lange Lebenszeichen ohne Bild: es wird nicht gezeichnet
 const LUECKE_MS = 20000;              // groessere Luecke im eigenen Takt: das Geraet stand
-const FENSTER_MS = 10 * 60000;        // in diesem Zeitraum zaehlen die Versuche zusammen
-const VERSUCHE = 2;                   // so viele Versuche mit der Seite, dann die ganze App
 const NACHFRIST_MS = 25000;           // so schnell muss sich die Seite nach einem Eingriff melden
-const NEUSTART_SPERRE_MS = 30 * 60000;
-const RUHE_MS = 5 * 60000;            // Abstand der Versuche, solange der App-Neustart gesperrt ist
+const SCHNELLE_NEUSTARTS = 3;         // so viele App-Neustarts ohne Wartezeit ...
+const NEUSTART_FENSTER_MS = 30 * 60000;   // ... in diesem Zeitraum,
+const NEUSTART_RUHE_MS = 10 * 60000;      // danach nur noch einer je so lange
 
 class AnzeigeWaechter {
   /**
    * @param {object} o
-   * @param {number} [o.letzterNeustart]  wann die App zuletzt vom Waechter neu gestartet wurde
-   *                                      (ueberlebt den Neustart nur, wenn main.js es speichert)
+   * @param {number[]} [o.neustarts]  wann die App zuletzt vom Waechter neu gestartet wurde
+   *                                  (ueberlebt den Neustart nur, weil main.js es speichert)
    */
   constructor(o) {
     const opt = o || {};
@@ -76,13 +78,10 @@ class AnzeigeWaechter {
     this.letztesZeichen = 0;
     this.letztesBild = 0;
     this.letztePruefung = 0;
-    this.letzterNeustart = Number(opt.letzterNeustart) || 0;
-    this.versuche = [];               // Zeitpunkte der Eingriffe im laufenden Fenster
+    this.neustarts = (Array.isArray(opt.neustarts) ? opt.neustarts : []).map(Number).filter(Number.isFinite).slice(-10);
+    this.neuGeladen = false;          // ohneBild: die Seite wurde schon einmal neu geladen
     this.eingriffe = 0;               // seit dem Start der App
     this.letzterEingriff = null;      // { wann, befund, tun }
-    // Merker fuer main.js: Den Renderer hat der Waechter gerade selbst beendet -- das folgende
-    // "Prozess ist weg" ist dann kein zweiter Vorfall.
-    this.selbstBeendet = false;
   }
 
   /** Eine Seite ist fertig geladen. Bewacht wird nur das Dashboard. */
@@ -105,7 +104,7 @@ class AnzeigeWaechter {
    */
   lebenszeichen(d, jetzt) {
     this.letztesZeichen = jetzt;
-    if (d && d.bild === true && d.sichtbar !== false) this.letztesBild = jetzt;
+    if (d && d.bild === true && d.sichtbar !== false) { this.letztesBild = jetzt; this.neuGeladen = false; }
   }
 
   /**
@@ -113,7 +112,7 @@ class AnzeigeWaechter {
    * werden.
    *
    * Zurueck: { tun, befund }
-   *   tun     'nichts' | 'neuLaden' | 'beenden' | 'neuStarten'
+   *   tun     'nichts' | 'neuLaden' | 'neuStarten'
    *   befund  'stumm' | 'ohneBild' | null
    */
   pruefen(jetzt, lage) {
@@ -130,38 +129,44 @@ class AnzeigeWaechter {
     else if (jetzt - this.letztesBild > OHNE_BILD_MS) befund = 'ohneBild';
     if (!befund) return NICHTS;
 
-    this.versuche = this.versuche.filter(t => jetzt - t < FENSTER_MS);
     let tun;
-    if (this.versuche.length >= VERSUCHE && jetzt - this.letzterNeustart > NEUSTART_SPERRE_MS) {
-      tun = 'neuStarten';
-      this.letzterNeustart = jetzt;
-      this.versuche = [];
-    } else if (this.versuche.length >= VERSUCHE && jetzt - this.versuche[this.versuche.length - 1] < RUHE_MS) {
-      // Die Seite kommt nicht, und die App darf noch nicht wieder neu starten: abwarten statt
-      // im Halbminutentakt neu zu laden.
-      return NICHTS;
+    if (befund === 'ohneBild' && !this.neuGeladen) {
+      // Die Seite lebt: Ein Neuladen nimmt sie an, und oft genuegt es.
+      tun = 'neuLaden';
+      this.neuGeladen = true;
     } else {
-      // Beim ersten Mal ohne Bild genuegt oft ein Neuladen. Bleibt es dabei, oder antwortet die
-      // Seite gar nicht, wird der Renderer beendet -- eine haengende Seite laedt nicht neu.
-      tun = (befund === 'ohneBild' && this.versuche.length === 0) ? 'neuLaden' : 'beenden';
-      this.versuche.push(jetzt);
+      if (!this.neustartErlaubt(jetzt)) return NICHTS;
+      tun = 'neuStarten';
+      this.neustarts = this.neustarts.concat(jetzt).slice(-10);
     }
     this.eingriffe += 1;
     this.letzterEingriff = { wann: jetzt, befund, tun };
-    // Nach dem Eingriff eine kurze Nachfrist: Die Seite braucht ein paar Sekunden, um wieder zu
-    // kommen. Kommt sie nicht, greift der Waechter nach NACHFRIST_MS erneut ein, statt auf ein
-    // "fertig geladen" zu warten, das nie eintrifft. (Kommt sie, setzt seiteGeladen() die volle
-    // Frist.)
+    // Nach dem Eingriff eine kurze Nachfrist: Kommt die Seite nicht wieder, geht es nach
+    // NACHFRIST_MS weiter, statt auf ein "fertig geladen" zu warten, das nie eintrifft. (Kommt
+    // sie, setzt seiteGeladen() die volle Frist.)
+    this.nachfrist(jetzt);
+    return { tun, befund };
+  }
+
+  nachfrist(jetzt) {
     this.letztesZeichen = jetzt - (STILLE_MS - NACHFRIST_MS);
     this.letztesBild = jetzt - (OHNE_BILD_MS - NACHFRIST_MS);
-    return { tun, befund };
+    this.letztePruefung = jetzt;
+  }
+
+  /** Die Bremse gegen Dauerschleifen: ein paar schnelle Neustarts, danach mit Abstand. */
+  neustartErlaubt(jetzt) {
+    const juengste = this.neustarts.filter(t => jetzt - t < NEUSTART_FENSTER_MS && t <= jetzt);
+    if (juengste.length < SCHNELLE_NEUSTARTS) return true;
+    return jetzt - Math.max(...juengste) >= NEUSTART_RUHE_MS;
   }
 
   /** Der Renderer ist von selbst gestorben (main.js: render-process-gone). */
   abgestuerzt(jetzt, grund) {
     this.eingriffe += 1;
     this.letzterEingriff = { wann: jetzt, befund: 'abgestuerzt', tun: 'neuLaden', grund: String(grund || '').slice(0, 40) };
-    this.frist(jetzt);
+    // Meldet sich die neu geladene Seite nicht bald, ist sie stumm -- dann startet die App neu.
+    this.nachfrist(jetzt);
   }
 
   /** Fuer die Statusseite. */
@@ -184,10 +189,10 @@ function beschreibung(e) {
   }[e.befund] || 'Die Anzeige haengt';
   const tun = {
     neuLaden: 'sie wird neu geladen',
-    beenden: 'ihr Prozess wird beendet und neu gestartet',
-    neuStarten: 'die Versuche mit der Seite haben nicht geholfen, die App startet neu'
+    neuStarten: 'die App startet neu'
   }[e.tun] || '';
   return befund + (tun ? ' -- ' + tun + '.' : '.');
 }
 
-module.exports = { AnzeigeWaechter, beschreibung, TAKT_MS, STILLE_MS, OHNE_BILD_MS, LUECKE_MS, FENSTER_MS, VERSUCHE, NACHFRIST_MS, NEUSTART_SPERRE_MS, RUHE_MS };
+module.exports = { AnzeigeWaechter, beschreibung, TAKT_MS, STILLE_MS, OHNE_BILD_MS, LUECKE_MS, NACHFRIST_MS,
+  SCHNELLE_NEUSTARTS, NEUSTART_FENSTER_MS, NEUSTART_RUHE_MS };
