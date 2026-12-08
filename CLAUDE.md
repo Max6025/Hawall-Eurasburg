@@ -70,26 +70,37 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
-- **Ankündigungen haben drei STUFEN, und jede tut etwas anderes (seit 1.0.59).** Gewünscht am
-  2026-12-07: verschiedene Arten, jeder Textsensor einer zugeordnet, je Art eigenes Aussehen und
-  eigener Ablauf, Bewegung beim Verschwinden, der große Bildschirm ausgenutzt — und
-  **ausschließlich aus Home Assistant**, nie über die Wand verschickt.
-  | Stufe | im Bildschirmschoner | Ton |
-  |---|---|---|
-  | Information | wartet — erscheint erst nach dem Antippen der Wand | nein |
-  | Wichtig | steht unten als Zeile; groß erst nach dem Antippen | nein |
-  | Störung | sofort groß, auch über dem Schoner, volle Helligkeit | einmal beim Erscheinen |
+- **Ankündigungen haben drei STUFEN, und jede tut etwas anderes (seit 1.0.59, Ablauf seit
+  1.0.60).** Gewünscht am 2026-12-07: verschiedene Arten, jeder Textsensor einer zugeordnet, je
+  Art eigenes Aussehen und eigener Ablauf, Bewegung beim Verschwinden, der große Bildschirm
+  ausgenutzt — und **ausschließlich aus Home Assistant**, nie über die Wand verschickt.
+  | Stufe | auf dem Dashboard | im Bildschirmschoner | Ton |
+  |---|---|---|---|
+  | Störung | sofort groß, nach x Sekunden von selbst Zeile | genauso — groß über dem Schoner, volle Helligkeit | einmal beim Erscheinen |
+  | Warnung | groß (auch bei **jedem** Aufwecken), nach eigenen x Sekunden Zeile | nur die Zeile | nein |
+  | Information | nur die Zeile, nie groß | nur die Zeile | nein |
+
+  Die Zeile bleibt, bis der Textsensor leer ist; dann fährt sie weg. **Die erste Fassung (1.0.59)
+  lag daneben** („so habe ich es mir nicht vorgestellt“): Dort wartete die Information im
+  Schoner und erschien nach dem Antippen groß, die mittlere Stufe hieß „Wichtig“, und es gab EINE
+  Sekundenzahl mit „0 = bleibt groß“. Nicht dorthin zurück. Die Sekunden sind je Stufe eigene
+  Einstellungen (`notifySekundenStoerung`, `notifySekundenWarnung`, 3–600, nie endlos —
+  `vollbildSekunden()`); die alte EINE Zahl gilt für beide, bis jemand sie ändert. Eine
+  gespeicherte Stufe `wichtig` wird als `warnung` gelesen.
 
   Was daran hängt:
   1. **Die Entscheidung ist eine reine Funktion** (`renderer/shared/ankuendigung.js`, `plan()`):
      rein die aktiven Texte, was schon groß gezeigt wurde (`gezeigt`), ob der Schoner liegt und
      was gerade groß dasteht — raus `{ vollbild, leiste, weitere }`. `dashboard.html` zeigt nur.
-     `applyNotify()` läuft bei jedem Abruf **und** beim Hinlegen und Aufwecken des Schoners;
-     ohne das bliebe eine Information über ihm stehen, und was gewartet hat, käme nie.
+     `applyNotify()` läuft bei jedem Abruf **und** beim Hinlegen und Aufwecken des Schoners.
+     Dass die Warnung bei jedem Aufwecken wieder groß kommt, macht `nachAufwecken()` in
+     `schonerWecken()`: Es vergisst, dass sie schon groß dastand. Eine Stufe mit `gross: false`
+     (Information) erscheint von selbst nie groß.
   2. **Es ist EIN Kasten.** Mehrere Ankündigungen erscheinen nacheinander groß (die dringendste
      zuerst), in der Zeile steht die dringendste mit „+2“. Eine Störung verdrängt, was gerade
      groß dasteht; das Verdrängte kommt danach wieder. Antippen im Vollbild heißt „gelesen“,
-     Antippen der Zeile zeigt alles noch einmal — **ohne zweiten Ton** (`getoent`).
+     Antippen der Zeile zeigt alles noch einmal (`verlangt`) — **ohne zweiten Ton** (`getoent`).
+     Das ist der einzige Weg, auf dem eine Information groß wird.
   3. **Der Text wird eingepasst** (`notifyEinpassen()`): gemessen an einer unsichtbaren KOPIE in
      Endgröße, weil der echte Kasten in dem Moment noch aus der Leiste herauswächst. Die vier
      Zahlen der Vollbild-Lage stehen deshalb in `notifyGeometrie()` und dort — ein Test
@@ -113,6 +124,12 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
   Ausprobieren: Einstellungen → Ankündigungen → „Auf der Wand ausprobieren“ je Stufe
   (`POST /api/anzeige/ankuendigung-probe`, 20 s, nimmt nur die Stufe an und geht nicht an Home
   Assistant). In der Vorschau: `notifyProbeZeigen('stoerung')` in der Konsole von `/live`.
+  **Den Schoner gibt es in `/live` nicht** (`schoner === null`). Zum Nachstellen einen Ersatz
+  einsetzen (`istSichtbar/zeigen/verbergen`, alles andere als leere Funktion per `Proxy`),
+  hinlegen mit `letzteBedienung = 0; schonerPruefen()` und aufwecken mit `schonerWecken()` —
+  nicht nur ein Kennzeichen umlegen: `schonerPruefen()` läuft im Sekundentakt und räumt es
+  wieder ab. Und `config` wird zwischendurch neu geladen; eigene Probewerte (kurze Sekunden,
+  Ton aus) vor jedem Schritt neu setzen, sonst misst man die 20 s des Panels.
 
 - **Die Statusseite zeigt auf Knopfdruck einen QR-Code zur Einrichtung (seit 1.0.58).**
   Gewünscht am 2026-12-06. Knopf unten rechts (`.st-einrichten`, abschaltbar über
@@ -1875,7 +1892,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-781 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+783 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
