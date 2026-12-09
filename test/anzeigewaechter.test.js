@@ -221,6 +221,16 @@ test('Die Statusseite sagt, ob die Anzeige laeuft und ob der Waechter eingreifen
   assert.match(geholt.wert, /2-mal zurückgeholt/);
   assert.match(geholt.erklaerung, /reagierte nicht mehr/);
   assert.strictEqual(finde({ bewacht: false, letztesZeichenVorMs: null, eingriffe: 0, letzterEingriff: null }).stufe, 'ok');
+  // Nach einem App-Neustart durch den Waechter sind die Zaehler null -- der Haenger steht
+  // trotzdem da, einen Tag lang. (Am 2026-12-09 stand nach dem bestandenen Geraetetest
+  // "kein Haenger seit dem Start" auf der Seite.)
+  const neuGestartet = finde({ bewacht: true, letztesZeichenVorMs: 1000, eingriffe: 0, letzterEingriff: null, letzterNeustart: Date.now() - 3600 * 1000 });
+  assert.strictEqual(neuGestartet.stufe, 'hinweis');
+  assert.match(neuGestartet.wert, /hing zuletzt am /);
+  assert.strictEqual(finde({ bewacht: true, letztesZeichenVorMs: 1000, eingriffe: 0, letzterEingriff: null, letzterNeustart: Date.now() - 30 * 3600 * 1000 }).stufe, 'ok');
+  const w = new W.AnzeigeWaechter({ neustarts: [1000, 5000, 3000] });
+  assert.strictEqual(w.stand(9000).letzterNeustart, 5000);
+  assert.strictEqual(new W.AnzeigeWaechter().stand(9000).letzterNeustart, null);
   // Ohne Auskunft (anderes Betriebssystem, Test) kein Posten.
   assert.strictEqual(pruefungen(GUT).pruefungen.some(e => e.schluessel === 'anzeige'), false);
   // Und was im Protokoll steht, ist ein Satz, den man ohne den Quelltext versteht.

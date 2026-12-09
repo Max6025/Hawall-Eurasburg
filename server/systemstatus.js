@@ -183,7 +183,7 @@ function pruefungen(d = {}) {
     const eingriff = anz.letzterEingriff;
     const BEFUND = { stumm: 'reagierte nicht mehr', ohneBild: 'zeichnete nicht mehr', abgestuerzt: 'war abgestürzt' };
     const zuletzt = eingriff
-      ? `Zuletzt um ${uhrzeit(eingriff.wann)}: Die Anzeige ${BEFUND[eingriff.befund] || 'hing'} und wurde von selbst zurückgeholt.`
+      ? `Zuletzt am ${uhrzeit(eingriff.wann)}: Die Anzeige ${BEFUND[eingriff.befund] || 'hing'} und wurde von selbst zurückgeholt.`
       : '';
     if (!anz.bewacht) {
       p('anzeige', 'Anzeige', 'ok', 'kein Dashboard geladen', 'Bewacht wird nur das Dashboard, nicht die Seiten für Update und Einrichtung.');
@@ -193,8 +193,14 @@ function pruefungen(d = {}) {
     } else if (anz.eingriffe > 0) {
       p('anzeige', 'Anzeige', 'hinweis', `läuft — ${anz.eingriffe}-mal zurückgeholt seit dem Start`, zuletzt
         + ' Einzelheiten im Protokoll. Kommt das öfter vor, ist das Design für das Gerät zu schwer oder der Grafiktreiber instabil.');
+    } else if (anz.letzterNeustart && Date.now() - anz.letzterNeustart < 24 * 3600 * 1000) {
+      // Der Hänger ist behoben -- durch einen Neustart der App, der die Zähler oben auf null
+      // gesetzt hat. Einen Tag lang bleibt er hier stehen: Genau dafür gibt es diesen Posten.
+      p('anzeige', 'Anzeige', 'hinweis', `läuft — hing zuletzt am ${uhrzeit(anz.letzterNeustart)}`,
+        'Die Anzeige reagierte nicht mehr; der Wächter hat die App neu gestartet. Einzelheiten im Protokoll. '
+        + 'Kommt das öfter vor, ist das Design für das Gerät zu schwer oder der Grafiktreiber instabil.');
     } else {
-      p('anzeige', 'Anzeige', 'ok', 'läuft, kein Hänger seit dem Start',
+      p('anzeige', 'Anzeige', 'ok', 'läuft, kein Hänger in den letzten 24 Stunden',
         'Die Anzeige meldet sich alle fünf Sekunden. Bleibt das aus oder zeichnet sie nicht mehr, wird sie von selbst neu geladen.');
     }
   }

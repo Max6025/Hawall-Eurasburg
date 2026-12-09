@@ -175,7 +175,11 @@ class AnzeigeWaechter {
       bewacht: this.scharf,
       letztesZeichenVorMs: this.scharf && this.letztesZeichen ? Math.max(0, jetzt - this.letztesZeichen) : null,
       eingriffe: this.eingriffe,
-      letzterEingriff: this.letzterEingriff
+      letzterEingriff: this.letzterEingriff,
+      // Der letzte App-Neustart durch den Waechter -- aus dem Speicher, denn `eingriffe` faengt
+      // mit jedem Neustart bei null an, und gerade der Neustart ist der Eingriff bei einer
+      // stummen Anzeige. Ohne das stuende nach jedem behobenen Haenger "kein Haenger" da.
+      letzterNeustart: this.neustarts.length ? Math.max(...this.neustarts) : null
     };
   }
 }

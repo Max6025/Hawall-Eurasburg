@@ -97,7 +97,11 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
      keiner.
   3. **EIN `requestAnimationFrame` je Lebenszeichen, keine Dauerschleife** — die weckte den
      Hauptstrang in jedem Bild.
-  4. **Nachsehen:** Statusseite, Posten „Anzeige“ (`/api/status/system`, Schlüssel `anzeige`),
+  4. **Gerätetest bestanden (1.0.65, 2026-12-09 09:00):** Renderer angehalten, 45 s später lief
+     die App neu und die Wand war da. Über Nacht (Panel 23:00–06:30 aus) kein Fehlalarm. Die
+     Statusseite zeigt den letzten Wächter-Neustart einen Tag lang („hing zuletzt am …“) — die
+     Zähler im Prozess stehen nach dem Neustart ja wieder auf null.
+     **Nachsehen:** Statusseite, Posten „Anzeige“ (`/api/status/system`, Schlüssel `anzeige`),
      und `panelsteuerung.log` („Die Anzeige antwortet seit 45 Sekunden nicht mehr …“).
      **Nachstellen am Gerät** ohne eigene Route: den Renderer-Prozess per SSH anhalten
      (`werkzeuge/anzeige-anhalten.ps1`, `NtSuspendProcess`) — nach rund 50 s muss die Wand von
