@@ -70,37 +70,48 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
-- **Schichtplan-Karte (seit 1.0.67, gewünscht am 2026-12-12).** Kartentyp `schichtplan` für
-  `sensor.kalender_schichtplan` aus der HA-Wecker-Integration (Gerät „Kalender“): Der Plan steht
-  als Liste im Attribut `tage` (`tag`, `schicht`, `titel`, `arbeitstag`, `feiertag`, `beginn`,
-  `ende`) — kein eigener Abruf, alles kommt mit dem Zustand. Oben das große Wort („Im Dienst“,
-  „Heute“, „Frei“, „Feierabend“), darunter was genau, unten die nächsten Tage; Antippen zeigt
-  das Monatsraster. Logik als reine Funktionen in `dashboard-render.js` (`schichtplanLage()`,
-  `schichtplanVorschau()`, `detailSchichtplan()`), Tests in `test/schichtplan.test.js`.
-  1. **Die Daten lügen an drei Stellen** (am echten Stand gesehen): Freie Tage tragen den Titel
-     „Arbeit“ (Fehler der Kalender-App → angezeigt wird „Frei“). `schicht: null` mit `arbeitstag`
-     ist Arbeit OHNE Schichtart und bleibt „Arbeit“ — die erste Fassung schloss aus 05:40 auf
-     „Frühdienst“ und färbte den ganzen vorbelegten Januar gelb. Und eine Nachtschicht gehört
-     zum Tag ihres Beginns: „Im Dienst“ lässt sich nur an Beginn und Ende ablesen, nicht am
-     heutigen Eintrag (um 03:00 sagt der „frei“).
-  2. **Die Karte ändert sich mit der UHR, nicht mit Home Assistant.** Um 21:20 beginnt der
-     Dienst, und kein Zustand bewegt sich. `schichtplanLage().schluessel` wechselt genau an den
-     Übergängen und geht in `zustandsSignatur()` (Dashboard) und in die Signatur der
-     Schonerkarten ein. Wer eine weitere Karte baut, die von der Uhrzeit abhängt, braucht
-     dasselbe.
-  3. **Uhrzeiten aus dem TEXT der Zeitangabe** („…T21:20:00+01:00“ → 21:20), nicht umgerechnet:
-     Der Testlauf auf GitHub steht in UTC, und der Plan gilt dort, wo gearbeitet wird.
-  4. **Gestaltung:** Die Karte ist der Container — ihre eigene Form kann sie per
+- **Kalender-Karte (seit 1.0.68, gewünscht am 2026-12-12 für den Schichtplan).** Kartentyp
+  `kalender` für jede Kalender-Entität aus Home Assistant — bei Max `calendar.kalender_arbeit`
+  und `calendar.kalender_persoenlich` (HA Wecker, Gerät „Kalender“; Arbeit und Privat sind dort
+  getrennt). Oben das große Wort (WANN: „Jetzt“, „Heute“, „Morgen“, „Sa, 19.12.“), darunter was
+  und bis wann, unten die nächsten vierzehn Tage; Antippen zeigt Monatsraster und Terminliste.
+  Logik als reine Funktionen in `dashboard-render.js` (`kalenderTermine()`, `kalenderLage()`,
+  `kalenderVorschau()`, `detailKalender()`), Tests in `test/kalenderkarte.test.js`.
+  **1.0.67 lag daneben:** Die Karte hieß „Schichtplan“ und las `sensor.kalender_schichtplan`.
+  Max: „Nein, er soll den Kalender nehmen.“ Der Sensor-Kartentyp ist wieder weg — nicht
+  zurückbauen. Bei einem Wunsch nach Daten aus HA zuerst klären, WELCHE Entität gemeint ist.
+  1. **Die Termine** kommen über `/api/ha/calendar-events` (`summary`, `start`, seit 1.0.68 auch
+     `end` und `allDay`; die Mülltermine lesen nur die ersten zwei). Ganztägig heißt
+     `start`/`end` als Datum, und **`end` ist der Tag danach**. Eigener Speicher
+     `kalenderCache` (10 min, 45 Tage) neben dem der Mülltermine (6 h).
+  2. **Was man den Daten nicht ansieht:** Eine Nachtschicht zählt zu dem Tag, an dem sie
+     beginnt („Jetzt“ ergibt sich nur aus Beginn und Ende, nicht aus dem heutigen Datum). Der
+     Arbeitskalender trägt zu jedem Dienst zwei Wege („Anfahrt: …“, „Heimweg: …“,
+     `kalenderNebensache()`): Sie stehen groß da, solange sie LAUFEN, aber sie verdrängen nie
+     den Dienst aus der großen Zeile und zählen nicht für die Farbe eines Tages — sonst wäre der
+     freie Tag nach der Nachtschicht ein „Nachtdienst“ (so sah die erste Probe aus). Welche
+     Schicht es ist, steht nur im Titel (`kalenderArt()`); alles andere ist ein „Termin“.
+  3. **Die Karte ändert sich mit der UHR.** Um 21:20 beginnt der Dienst, und Home Assistant
+     muss dazu nichts melden. `kalenderLage().schluessel` wechselt genau an den Übergängen und
+     geht in `zustandsSignatur()` (Dashboard) und in die Signatur der Schonerkarten ein. Wer
+     eine weitere Karte baut, die von der Uhrzeit abhängt, braucht dasselbe.
+  4. **Uhrzeiten aus dem TEXT der Zeitangabe** („…T21:20:00+01:00“ → 21:20), nicht umgerechnet:
+     Der Testlauf auf GitHub steht in UTC.
+  5. **Gestaltung:** Die Karte ist der Container — ihre eigene Form kann sie per
      Container-Abfrage NICHT ändern, nur ihre Kinder. Deshalb liegt die Leiste auf flachen,
      breiten Karten absolut rechts, statt in einer Hülle neben dem Text. Eine Hülle ginge auch
      nicht: `.card > .name` (Weihnachtsschild) verlangt den Namen als direktes Kind. Alle Maße
-     der Leiste hängen an `--sp-h` (Höhe eines Tages), nie an der Breite — sonst wächst ein Tag
-     auf einer breiten Karte über den Text.
-  5. **Ansehen:** `.scratch/karten-design/schicht-probe.html` (alle Größen und Zustände,
-     `?weihnachten`, `?hell`, `?detail`) über `python3 -m http.server` aus dem Projektordner.
-     **Der einfache Server lässt den Browser alte CSS-Dateien behalten** — nach einer Änderung
-     mit `fetch(href, { cache: 'reload' })` nachladen, sonst sieht man die alte Regel und sucht
-     den Fehler in der neuen.
+     der Leiste hängen an `--sp-h` (Höhe eines Tages), nie an der Breite. Textzeilen mit
+     `overflow: hidden` brauchen `flex-shrink: 0`, sonst schiebt das Flex-Layout zwei Zeilen
+     ineinander. Die Klassen heißen `sp-…` (von „Schichtplan“), nicht `kal-…`.
+  6. **Ansehen:** `.scratch/karten-design/schicht-probe.html` (echte Termine beider Kalender,
+     alle Größen und Zeitpunkte, `?weihnachten`, `?hell`, `?detail`) über
+     `python3 -m http.server` aus dem Projektordner. **Der einfache Server lässt den Browser
+     alte CSS- und JS-Dateien behalten** — nach einer Änderung mit
+     `fetch(href, { cache: 'reload' })` nachladen, sonst sieht man die alte Regel und sucht den
+     Fehler in der neuen.
+  7. **Offen:** Die Karte zeigt EINEN Kalender. Arbeit und Privat zusammen in einer Karte gibt
+     es nicht; zwei Karten nebeneinander gehen.
 - **Die Anzeige wird bewacht (seit 1.0.62) — und „hat es gehangen?“ steht jetzt irgendwo.**
   Am 2026-12-08 abends fragte Max, ob sich das Panel aufgehängt hat. Zwanzig Sekunden später
   lief alles (60 Bilder/s, Uhr aktuell, HA verbunden, kein Absturz, App seit dem Update
@@ -1978,7 +1989,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-813 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+812 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
