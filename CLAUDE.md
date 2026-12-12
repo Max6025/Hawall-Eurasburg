@@ -110,7 +110,16 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
      alte CSS- und JS-Dateien behalten** — nach einer Änderung mit
      `fetch(href, { cache: 'reload' })` nachladen, sonst sieht man die alte Regel und sucht den
      Fehler in der neuen.
-  7. **Offen:** Die Karte zeigt EINEN Kalender. Arbeit und Privat zusammen in einer Karte gibt
+  7. **Auf der Wand** (seit 2026-12-12): Max' eigenes Dashboard „Schichtplan“
+     (`db_mxkp336v5gin`, von ihm angelegt samt Wechsel-Karte auf dem Hauptdashboard) trägt
+     „Kalender Arbeit“ 4×4 und „Kalender Persönlich“ 4×2. Für so große Karten sind die Tage
+     höher (`min-height: 420px`), und Frei/Termin sind deckend gefärbt — durchscheinendes Grün
+     wurde auf der roten Weihnachtskarte zu Grau. Ansehen ohne Wand: die Nur-Lese-Vorschau
+     aus `.scratch/handy/` starten, `/live` öffnen, dann `navigateTo('db_…')` in der Konsole.
+     **Wer einen Kartentyp entfernt, sieht vorher in den gespeicherten Layouts nach** (Haupt-
+     und Unterdashboards): Max hatte die Sensor-Karte aus 1.0.67 schon aufgehängt, als 1.0.68
+     sie strich.
+  8. **Offen:** Die Karte zeigt EINEN Kalender. Arbeit und Privat zusammen in einer Karte gibt
      es nicht; zwei Karten nebeneinander gehen.
 - **Die Anzeige wird bewacht (seit 1.0.62) — und „hat es gehangen?“ steht jetzt irgendwo.**
   Am 2026-12-08 abends fragte Max, ob sich das Panel aufgehängt hat. Zwanzig Sekunden später
