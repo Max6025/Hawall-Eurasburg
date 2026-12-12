@@ -975,7 +975,20 @@ function zustandsSignatur(layout) {
     // Die Attribute gehoeren dazu: Eine Klimaanlage aendert beim Verstellen der
     // Zieltemperatur ihren Zustand NICHT, nur ein Attribut.
     return id + '=' + s.state + '#' + JSON.stringify(s.attributes || {});
-  }).join('|');
+  }).join('|') + schichtplanSignatur(layout);
+}
+
+/**
+ * Der Schichtplan aendert seine Auskunft MIT DER UHR, nicht mit Home Assistant: Um 21:20 beginnt
+ * der Dienst, um Mitternacht ist "heute" ein anderer Tag -- und kein Zustand hat sich bewegt.
+ * Ohne diesen Anteil stuende "Heute Nachtdienst" noch da, wenn die Schicht laengst laeuft.
+ * Der Schluessel wechselt nur an diesen Uebergaengen, nicht im Minutentakt.
+ */
+function schichtplanSignatur(layout) {
+  const jetzt = new Date();
+  return (layout || [])
+    .filter(e => (e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id])) === 'schichtplan')
+    .map(e => '|sp:' + DashboardRender.schichtplanSchluessel(statesById[e.entity_id], jetzt)).join('');
 }
 
 async function render() {
@@ -2310,6 +2323,8 @@ async function schonerKartenBauen() {
     staende.set(entry.entity_id, JSON.stringify([
       type, hell, entry, s && s.state, s && s.attributes,
       torZeiten[entry.entity_id], sensorFarben[entry.entity_id], haNamen[entry.entity_id],
+      // Siehe schichtplanSignatur(): Diese Karte aendert sich mit der Uhr.
+      type === 'schichtplan' ? DashboardRender.schichtplanSchluessel(s, new Date()) : null,
       fremde.map(id => { const f = id && statesById[id]; return f ? [f.state, f.attributes] : null; })
     ]));
   }
@@ -2651,7 +2666,8 @@ async function detailAktualisieren() {
   const eintrag = { entity_id, settings };
   const zusatz = await kartenZusatz(eintrag, type);
   const stunden = Math.max(24, Number(settings.graphHours) || 0);
-  const history = DashboardRender.DETAIL_TYPEN.includes(type) && type !== 'energy'
+  // Der Schichtplan hat keinen Verlauf, der etwas sagte -- sein Zustand ist die Zahl der Tage.
+  const history = DashboardRender.DETAIL_TYPEN.includes(type) && type !== 'energy' && type !== 'schichtplan'
     ? await ensureHistory(entity_id, stunden) : zusatz.history;
 
   // Die Energiekarte baut ihr Diagramm SELBST -- samt Einheiten-Pruefung, Hausrechnung und

@@ -127,6 +127,9 @@ body.anlass-weihnachten .card.type-energy {
 body.anlass-weihnachten .card .value,
 body.anlass-weihnachten .card .gauge-value,
 body.anlass-weihnachten .card.type-waste .waste-tag,
+/* Das grosse Wort der Schichtplan-Karte traegt sonst die Farbe der Schicht -- auf den bunten
+   Weihnachtskarten waere Violett auf Gruen nicht zu lesen. Die Schicht zeigt dort die Leiste. */
+body.anlass-weihnachten .card.type-schichtplan .sp-stand,
 body.anlass-weihnachten .card.type-clock .clock-time {
   font-family: 'Panel Weihnachten', 'Panel Handschrift', 'Segoe UI', system-ui, sans-serif;
   font-weight: 700; letter-spacing: 0.015em;

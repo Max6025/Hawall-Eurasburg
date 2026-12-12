@@ -2157,6 +2157,12 @@ function renderPickerList(query) {
     .filter(e => !existingIds.includes(e.entity_id))
     .filter(e => doms === null || doms.includes(e.domain))
     .filter(e => e.name.toLowerCase().includes(q) || e.entity_id.toLowerCase().includes(q));
+  // Der Schichtplan steht in EINEM Sensor unter Hunderten. Die Liste kennt die Attribute nicht,
+  // aber der Name verraet ihn -- er kommt nach oben, statt dass man ihn suchen muss.
+  if (pickerType === 'schichtplan') {
+    const passt = (e) => (/schichtplan|dienstplan/i.test(e.entity_id + ' ' + e.name) ? 0 : 1);
+    list.sort((a, b) => passt(a) - passt(b));
+  }
   const el = $('pickerList');
   el.innerHTML = '';
   if (!list.length) {
