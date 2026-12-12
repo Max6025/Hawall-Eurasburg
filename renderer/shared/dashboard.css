@@ -306,7 +306,7 @@ body { background: var(--page-bg-image, none) center/cover fixed, var(--bg); }
 .card.type-gate        { --kachel-akzent: #9db4d8; }
 .card.type-lock        { --kachel-akzent: #ffc061; }
 .card.type-waste       { --kachel-akzent: #a7b09a; }
-.card.type-schichtplan { --kachel-akzent: #9db4d8; }
+.card.type-kalender { --kachel-akzent: #9db4d8; }
 .card.type-fan         { --kachel-akzent: #8fdccd; }
 
 /* Der Aktiv-Schein sitzt HINTER dem Inhalt und faerbt die Karte nur an, statt sie zu
@@ -1044,75 +1044,89 @@ body.light-theme .card .ort-silhouette { opacity: 1; --ort-deck: 0.09; }
   font-size: 1.5vh; color: var(--muted); }
 .dk-legende span { display: inline-flex; align-items: center; gap: 0.6vh; }
 
-/* --- Schichtplan ------------------------------------------------------------------------------
-   Gewuenscht am 2026-12-12. Oben das grosse Wort ("Im Dienst", "Frei", "Heute"), darunter was
-   genau, unten die naechsten Tage. Jede Schichtart hat EINE Farbe (--sp), und die traegt sie
+/* --- Kalender-Karte ---------------------------------------------------------------------------
+   Gewuenscht am 2026-12-12 fuer den Schichtplan. Oben das grosse Wort ("Jetzt", "Heute",
+   "Morgen"), darunter was genau, unten die naechsten Tage. Jede Schichtart hat EINE Farbe (--sp), und die traegt sie
    ueberall: als Kartenakzent, auf dem Tag in der Leiste, im Monatsraster des Detailfensters. */
 .sp-a-frueh  { --sp: #f2c14e; }
 .sp-a-spaet  { --sp: #f08a4b; }
 .sp-a-nacht  { --sp: #8794f7; }
-.sp-a-arbeit { --sp: #9db4d8; }
 .sp-a-frei   { --sp: #6fcf97; }
+.sp-a-termin { --sp: #9db4d8; }
 
-.card.type-schichtplan { justify-content: flex-start; }
-.card.type-schichtplan .row.sp-kopf { justify-content: flex-start; gap: clamp(0.6vh, 5cqmin, 1.6vh); }
-.card.type-schichtplan .row.sp-kopf .icon { flex-shrink: 0; }
-.card.type-schichtplan .sp-stand {
-  font-size: clamp(1.8vh, 21cqmin, 8.4vh);
+.card.type-kalender { justify-content: flex-start; }
+.card.type-kalender .row.sp-kopf { justify-content: flex-start; gap: clamp(0.6vh, 5cqmin, 1.6vh); }
+.card.type-kalender .row.sp-kopf .icon { flex-shrink: 0; }
+.card.type-kalender .sp-stand {
+  /* Auch an der Breite gemessen: "Mi, 16.12." ist doppelt so lang wie "Heute" und wurde auf
+     einer schmalen, hohen Karte zu "Mi, 16…". */
+  font-size: clamp(1.8vh, min(19cqmin, 13.5cqw), 8.4vh);
   font-weight: 600; letter-spacing: -0.01em; line-height: 1.05;
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* Im Dienst und frei: Das grosse Wort traegt die Farbe der Schicht. */
-.card.type-schichtplan[data-sp-zustand="dienst"] .sp-stand,
-.card.type-schichtplan[data-sp-zustand="frei"] .sp-stand { color: var(--kachel-akzent, var(--text)); }
-.card.type-schichtplan .value.sp-titel {
+/* Steht eine Schicht oder "frei" an, traegt das grosse Wort deren Farbe. */
+.card.type-kalender[data-sp-art="frueh"] .sp-stand, .card.type-kalender[data-sp-art="spaet"] .sp-stand,
+.card.type-kalender[data-sp-art="nacht"] .sp-stand, .card.type-kalender[data-sp-art="frei"] .sp-stand {
+  color: var(--kachel-akzent, var(--text)); }
+.card.type-kalender .value.sp-titel {
   font-size: clamp(1.5vh, 13cqmin, 4.6vh); font-weight: 600; line-height: 1.15; margin-top: 0.5vh;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.card.type-schichtplan .sp-zeit {
+.card.type-kalender .sp-zeit {
   font-size: clamp(1.3vh, 9cqmin, 3vh); line-height: 1.25;
   color: color-mix(in srgb, var(--muted) 35%, var(--text));
   font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.card.type-schichtplan .name { margin-top: 0.3vh; }
+.card.type-kalender .sp-dann {
+  font-size: clamp(1.2vh, 7.5cqmin, 2.6vh); line-height: 1.25; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card.type-kalender .name { margin-top: 0.3vh; }
+/* Die Textzeilen geben nicht nach. Sie schneiden mit Punkten ab (overflow: hidden), und genau
+   das erlaubt dem Flex-Layout sonst, sie in der Hoehe zusammenzuschieben -- dann stehen zwei
+   Zeilen ineinander. */
+.card.type-kalender .row.sp-kopf, .card.type-kalender .value.sp-titel, .card.type-kalender .sp-zeit,
+.card.type-kalender .sp-dann, .card.type-kalender .name { flex-shrink: 0; }
 
 /* DIE LEISTE. Ihre Masse haengen an EINER Zahl, der Hoehe eines Tages (--sp-h): Die Schrift im
    Tag richtet sich nach ihr, nicht nach der Breite -- sonst waechst bei sieben Tagen auf einer
    breiten Karte ein Tag ueber den Text darueber (so sah die erste Fassung aus). */
-.card.type-schichtplan .sp-leiste {
+.card.type-kalender .sp-leiste {
   /* Nie hoeher, als der Tag breit ist -- auf einer schmalen, hohen Karte liefen sonst die
      Uhrzeiten unter den Tagen ineinander. */
   --sp-h: clamp(20px, min(17cqh, 13cqw), 9vh);
   margin-top: auto; padding-top: 0.8vh;
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(2px, 1cqw, 8px);
 }
-.card.type-schichtplan .sp-tag {
+.card.type-kalender .sp-tag {
   display: flex; flex-direction: column; align-items: stretch; gap: calc(var(--sp-h) * 0.07); min-width: 0;
   text-align: center;
 }
-.card.type-schichtplan .sp-wt {
+.card.type-kalender .sp-wt {
   font-size: calc(var(--sp-h) * 0.3); line-height: 1; color: var(--muted);
   text-transform: uppercase; letter-spacing: 0.04em;
 }
-.card.type-schichtplan .sp-we .sp-wt { color: color-mix(in srgb, var(--muted) 45%, var(--text)); font-weight: 700; }
+.card.type-kalender .sp-we .sp-wt { color: color-mix(in srgb, var(--muted) 45%, var(--text)); font-weight: 700; }
 /* Der Tag: die Zahl, daneben klein der Buchstabe der Schicht. Die Farbe fuellt die ganze
    Flaeche -- ein Punkt von zehn Pixeln waere aus zwei Metern nicht zu unterscheiden. */
-.card.type-schichtplan .sp-chip {
+.card.type-kalender .sp-chip {
   height: var(--sp-h); border-radius: calc(var(--sp-h) * 0.24);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.08em;
   font-size: calc(var(--sp-h) * 0.4); line-height: 1; font-weight: 600;
   background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted);
 }
-.card.type-schichtplan .sp-a-frueh .sp-chip, .card.type-schichtplan .sp-a-spaet .sp-chip,
-.card.type-schichtplan .sp-a-nacht .sp-chip, .card.type-schichtplan .sp-a-arbeit .sp-chip {
+.card.type-kalender .sp-a-frueh .sp-chip, .card.type-kalender .sp-a-spaet .sp-chip,
+.card.type-kalender .sp-a-nacht .sp-chip {
   background: var(--sp); color: #15161c;
 }
-.card.type-schichtplan .sp-a-frei .sp-chip { background: color-mix(in srgb, var(--sp) 34%, transparent); color: var(--text); }
-.card.type-schichtplan .sp-kurz { font-size: 0.7em; font-weight: 800; opacity: 0.75; }
-.card.type-schichtplan .sp-heute .sp-chip { box-shadow: 0 0 0 2px var(--panel2, #1c1e26), 0 0 0 4px var(--text); }
-.card.type-schichtplan .sp-feiertag .sp-zahl { text-decoration: underline; text-underline-offset: 0.15em; }
+/* Ein gewoehnlicher Termin: nur ein Hauch Farbe und der Punkt -- die Schichten sollen fuehren. */
+.card.type-kalender .sp-a-termin .sp-chip { background: color-mix(in srgb, var(--sp) 30%, transparent); color: var(--text); }
+.card.type-kalender .sp-a-frei .sp-chip { background: color-mix(in srgb, var(--sp) 34%, transparent); color: var(--text); }
+.card.type-kalender .sp-zahl { font-variant-numeric: tabular-nums; }
+.card.type-kalender .sp-kurz { font-size: 0.7em; font-weight: 800; opacity: 0.75; }
+.card.type-kalender .sp-heute .sp-chip { box-shadow: 0 0 0 2px var(--panel2, #1c1e26), 0 0 0 4px var(--text); }
 /* Die Uhrzeit unter dem Tag nur dort, wo Platz ist (siehe die Abfragen unten). */
-.card.type-schichtplan .sp-ab {
+.card.type-kalender .sp-ab {
   display: none; font-size: calc(var(--sp-h) * 0.26); line-height: 1; min-height: 1em;
   color: var(--muted); font-variant-numeric: tabular-nums;
 }
@@ -1124,56 +1138,68 @@ body.light-theme .card .ort-silhouette { opacity: 1; --ort-deck: 0.09; }
      breit und hoch     zwei Wochen untereinander, mit der Uhrzeit des Dienstbeginns
      flach und breit    der Text links, die Leiste rechts daneben
      flach und schmal   nur der Text */
-.card.type-schichtplan .sp-tag:nth-child(n+8) { display: none; }
+.card.type-kalender .sp-tag:nth-child(n+8) { display: none; }
 @container (min-width: 480px) {
-  .card.type-schichtplan .sp-leiste { grid-template-columns: repeat(14, minmax(0, 1fr)); --sp-h: clamp(20px, min(17cqh, 6.6cqw), 9vh); }
-  .card.type-schichtplan .sp-tag:nth-child(n+8) { display: flex; }
+  .card.type-kalender .sp-leiste { grid-template-columns: repeat(14, minmax(0, 1fr)); --sp-h: clamp(20px, min(17cqh, 6.6cqw), 9vh); }
+  .card.type-kalender .sp-tag:nth-child(n+8) { display: flex; }
 }
 @container (min-width: 480px) and (min-height: 300px) {
-  .card.type-schichtplan .sp-leiste { grid-template-columns: repeat(7, minmax(0, 1fr)); --sp-h: clamp(22px, 13cqh, 9vh);
-    row-gap: calc(var(--sp-h) * 0.22); }
-  .card.type-schichtplan .sp-ab { display: block; }
+  .card.type-kalender .sp-leiste { grid-template-columns: repeat(7, minmax(0, 1fr)); --sp-h: clamp(20px, 8.5cqh, 9vh);
+    row-gap: calc(var(--sp-h) * 0.3); }
+  .card.type-kalender .sp-ab { display: block; }
 }
 @container (max-width: 479px) and (min-height: 300px) {
-  .card.type-schichtplan .sp-ab { display: block; }
+  .card.type-kalender .sp-ab { display: block; }
 }
 @container (max-height: 175px) {
-  .card.type-schichtplan .sp-leiste { display: none; }
+  .card.type-kalender .sp-leiste { display: none; }
   /* Auf einer flachen Karte ist die Hoehe das Knappe -- die Schrift richtet sich nach ihr. */
-  .card.type-schichtplan .sp-stand { font-size: clamp(1.8vh, 27cqh, 8vh); }
-  .card.type-schichtplan .value.sp-titel { font-size: clamp(1.5vh, 17cqh, 4.6vh); margin-top: 0.2vh; }
-  .card.type-schichtplan .sp-zeit { font-size: clamp(1.3vh, 12.5cqh, 3vh); }
-  .card.type-schichtplan .name { font-size: clamp(1.15vh, 10.5cqh, 2.4vh); margin-top: 0; }
+  .card.type-kalender .sp-stand { font-size: clamp(1.8vh, min(25cqh, 13.5cqw), 8vh); }
+  .card.type-kalender .value.sp-titel { font-size: clamp(1.5vh, 15cqh, 4.6vh); margin-top: 0.1vh; }
+  .card.type-kalender .sp-zeit { font-size: clamp(1.3vh, 11.5cqh, 3vh); }
+  .card.type-kalender .name { font-size: clamp(1.15vh, 10cqh, 2.4vh); margin-top: 0; }
+  /* "Dann ..." ist die vierte Zeile -- auf einer flachen Karte ist fuer sie kein Platz. */
+  .card.type-kalender .sp-dann { display: none; }
 }
 @container (max-height: 175px) and (min-width: 480px) {
-  .card.type-schichtplan .sp-leiste {
+  .card.type-kalender .sp-leiste {
     --sp-h: 46cqh;
     display: grid; position: absolute; right: var(--karten-rand, 1.2vw); top: 50%; transform: translateY(-50%);
     width: 54cqw; margin: 0; padding: 0;
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
-  .card.type-schichtplan .sp-tag:nth-child(n+8) { display: none; }
-  .card.type-schichtplan .row.sp-kopf, .card.type-schichtplan .value.sp-titel,
-  .card.type-schichtplan .sp-zeit, .card.type-schichtplan .name { max-width: 41cqw; }
+  .card.type-kalender .sp-tag:nth-child(n+8) { display: none; }
+  .card.type-kalender .row.sp-kopf, .card.type-kalender .value.sp-titel,
+  .card.type-kalender .sp-zeit, .card.type-kalender .name { max-width: 41cqw; }
 }
 @container (max-height: 175px) and (min-width: 900px) {
-  .card.type-schichtplan .sp-leiste { grid-template-columns: repeat(14, minmax(0, 1fr)); width: 62cqw; }
-  .card.type-schichtplan .sp-tag:nth-child(n+8) { display: flex; }
-  .card.type-schichtplan .row.sp-kopf, .card.type-schichtplan .value.sp-titel,
-  .card.type-schichtplan .sp-zeit, .card.type-schichtplan .name { max-width: 34cqw; }
+  .card.type-kalender .sp-leiste { grid-template-columns: repeat(14, minmax(0, 1fr)); width: 62cqw; }
+  .card.type-kalender .sp-tag:nth-child(n+8) { display: flex; }
+  .card.type-kalender .row.sp-kopf, .card.type-kalender .value.sp-titel,
+  .card.type-kalender .sp-zeit, .card.type-kalender .name { max-width: 34cqw; }
 }
 
 /* Im Detailfenster: das Monatsraster der Muelltermine, die Zelle in der Farbe der Schicht. */
 .sp-detail-lage { font-size: 2.2vh; margin: 0.4vh 0 1.6vh; color: var(--muted); }
 .sp-detail-lage strong { color: var(--sp, var(--text)); font-weight: 600; margin-right: 0.8vh; }
-.dk-tag.sp-zelle.sp-a-frueh, .dk-tag.sp-zelle.sp-a-spaet, .dk-tag.sp-zelle.sp-a-nacht, .dk-tag.sp-zelle.sp-a-arbeit {
+.dk-tag.sp-zelle.sp-a-frueh, .dk-tag.sp-zelle.sp-a-spaet, .dk-tag.sp-zelle.sp-a-nacht {
   background: var(--sp); color: #15161c; font-weight: 600; }
-.dk-tag.sp-zelle.sp-a-frei { background: color-mix(in srgb, var(--sp) 30%, transparent); color: var(--text); }
+.dk-tag.sp-zelle.sp-a-frei, .dk-tag.sp-zelle.sp-a-termin { background: color-mix(in srgb, var(--sp) 30%, transparent); color: var(--text); }
 /* Heute mit hellem Ring: Die Farben sind hier fuer die Schichten vergeben. */
 .dk-tag.sp-zelle.dk-heute { outline: 3px solid var(--text); outline-offset: 1px; }
-.dk-tag.sp-zelle.sp-feiertag .dk-zahl { text-decoration: underline; text-underline-offset: 0.15em; }
 .sp-zelle-ab { font-size: 1.05vh; font-variant-numeric: tabular-nums; opacity: 0.75; line-height: 1; }
 .dk-punkt.sp-punkt { background: var(--sp); }
+/* Ein einzelner Monat fuellte sonst die ganze Breite -- Zellen so gross wie Karten. */
+.dk-monate.sp-monate { grid-template-columns: repeat(auto-fit, minmax(260px, 46vh)); }
+/* Die Liste der naechsten Termine unter dem Raster: Tag, Zeit, was. */
+.sp-liste { margin-top: 2.2vh; display: grid; gap: 0.5vh; }
+.sp-zeile { display: grid; grid-template-columns: 9em 11em 1fr; gap: 1.2vh; align-items: baseline;
+  font-size: 1.9vh; padding: 0.7vh 1.2vh; border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border-left: 0.5vh solid var(--sp, color-mix(in srgb, var(--text) 20%, transparent)); }
+.sp-zeile-tag { font-weight: 600; }
+.sp-zeile-zeit { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sp-zeile-titel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* --- Der Abfuhrtag auf der KARTE ------------------------------------------------------------
    Er stand als 12-Pixel-Chip in der Ecke, waehrend die Tonnennamen 22 px gross waren --

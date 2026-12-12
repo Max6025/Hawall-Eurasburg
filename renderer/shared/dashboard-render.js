@@ -395,7 +395,7 @@
     vacuum: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><circle cx="11" cy="11" r="2.4" fill="currentColor" stroke="none"/><path d="M16.5 16.5L21 21"/></svg>',
     humidity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3.5v5c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5v-5L12 3z"/></svg>',
-    schichtplan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M3 12.5h18"/><path d="M12 11.5v2"/></svg>',
+    kalender: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/><path d="M8 14h3M8 17h6"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
     shieldOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3.5v5c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5v-5L12 3z" opacity="0.4"/></svg>',
     dockIcon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 19v-3a6 6 0 0 1 12 0v3"/></svg>',
@@ -460,7 +460,7 @@
     vacuum: { label: 'Saugroboter', defaultSize: 'md' },
     humidity: { label: 'Luftfeuchtigkeit', defaultSize: 'lg' },
     waste: { label: 'Mülltermine', defaultSize: 'lg' },
-    schichtplan: { label: 'Schichtplan', defaultSize: 'lg' },
+    kalender: { label: 'Kalender', defaultSize: 'lg' },
     gate: { label: 'Tor öffnen', defaultSize: 'md' },
     photo: { label: 'Foto-Bereich', defaultSize: 'xl' },
     quicktiles: { label: 'Schnellzugriff', defaultSize: 'lg' }
@@ -488,8 +488,8 @@
       case 'fan': return ['fan'];
       case 'vacuum': return ['vacuum'];
       case 'waste': return ['calendar'];
-      // Der Plan steht als Liste im Attribut `tage` eines Sensors (HA Wecker, Geraet "Kalender").
-      case 'schichtplan': return ['sensor'];
+      // Jeder Kalender aus Home Assistant -- Schichtplan, Termine, was auch immer dort steht.
+      case 'kalender': return ['calendar'];
       // Die Karten-Entitaet ist hier die Melde-Entitaet ("Tor dauerhaft offen"). Die Knoepfe
       // haengen in den Einstellungen und koennen aus jeder Domain kommen.
       case 'gate': return ['input_boolean', 'switch', 'light', 'binary_sensor'];
@@ -793,90 +793,39 @@
   }
 
 
-  // === Schichtplan ==============================================================================
+  // === Kalender ===================================================================================
   //
   // Gewuenscht am 2026-12-12: "meinen Schichtplan, dass man sich das angucken kann -- und wenn
-  // ich Schicht habe oder frei habe, steht es dort auch."
+  // ich Schicht habe oder frei habe, steht es dort auch." Die erste Fassung (1.0.67) las dafuer
+  // den Sensor `sensor.kalender_schichtplan`; gewollt war DER KALENDER aus Home Assistant
+  // (`calendar.kalender_arbeit`, `calendar.kalender_persoenlich` -- Arbeit und Privat sind dort
+  // getrennte Kalender). Die Karte nimmt deshalb jede Kalender-Entitaet.
   //
-  // DIE DATEN kommen aus der HA-Wecker-Integration (Geraet "Kalender"): Der Sensor
-  // `sensor.kalender_schichtplan` traegt im Attribut `tage` eine Liste
-  //   { tag: '2026-12-12', schicht: 'nacht'|'spaet'|'frueh'|'frei'|…|null, titel, arbeitstag,
-  //     feiertag, beginn: ISO|null, ende: ISO|null, gemeldet }
-  // Alles steht also im Zustand der Karten-Entitaet -- kein eigener Abruf, und die
-  // Live-Verbindung bringt Aenderungen von selbst.
+  // DIE DATEN kommen ueber /api/ha/calendar-events: { summary, start, end, allDay }.
+  //   zeitlich    start/end = "2026-12-12T21:20:00+01:00"
+  //   ganztaegig  start/end = "2026-12-13" / "2026-12-19" -- das Ende ist der Tag DANACH
   //
-  // DREI DINGE, DIE MAN DEN DATEN NICHT ANSIEHT
-  //   1. Freie Tage tragen den Titel "Arbeit" (Fehler der Kalender-App). Angezeigt wird "Frei".
-  //   2. `schicht: null` heisst zweierlei: als Arbeitstag ist es Arbeit ohne Schichtart (bleibt
-  //      "Arbeit"), ohne `arbeitstag` ist schlicht nichts eingetragen -- das ist nicht dasselbe
-  //      wie ein ausdruecklich freier Tag.
-  //   3. Eine Nachtschicht gehoert zu dem Tag, an dem sie beginnt, und reicht in den naechsten.
-  //      "Bin ich im Dienst" laesst sich deshalb nicht am heutigen Eintrag ablesen, sondern nur
-  //      an Beginn und Ende.
+  // WAS MAN DEN DATEN NICHT ANSIEHT
+  //   1. Eine Nachtschicht beginnt heute und endet morgen. Sie zaehlt zu dem Tag, an dem sie
+  //      beginnt -- sonst waere der freie Tag danach ein "Nachtdienst".
+  //   2. Der Arbeitskalender traegt zu jedem Dienst zwei Wege ("Anfahrt: Nachtdienst",
+  //      "Heimweg: Nachtdienst"). Sie stehen in der Liste, aber die grosse Zeile gehoert dem
+  //      Dienst: Um 18 Uhr will man "Heute Nachtdienst 21:20" lesen, nicht "Anfahrt 20:30".
+  //   3. Welche Schicht es ist, steht nur im TITEL. Frueh/Spaet/Nacht/Frei werden an ihm erkannt
+  //      und bekommen ihre Farbe; alles andere ist ein "Termin".
   //
   // Die Uhrzeiten werden aus dem TEXT der Zeitangabe gelesen ("…T21:20:00+01:00" -> 21:20), nicht
-  // ueber die Zeitzone des Geraets umgerechnet: Der Plan gilt dort, wo gearbeitet wird.
+  // ueber die Zeitzone des Geraets umgerechnet: Der Testlauf steht in UTC, die Wand nicht.
 
-  const SCHICHT_ARTEN = {
+  const TERMIN_ARTEN = {
     frueh:  { name: 'Frühdienst',  kurz: 'F', farbe: '#f2c14e' },
     spaet:  { name: 'Spätdienst',  kurz: 'S', farbe: '#f08a4b' },
     nacht:  { name: 'Nachtdienst', kurz: 'N', farbe: '#8794f7' },
-    arbeit: { name: 'Arbeit',      kurz: 'A', farbe: '#9db4d8' },
     frei:   { name: 'Frei',        kurz: '',  farbe: '#6fcf97' },
-    leer:   { name: 'Kein Eintrag', kurz: '', farbe: '' }
+    termin: { name: 'Termin',      kurz: '•', farbe: '#9db4d8' },
+    leer:   { name: '',            kurz: '',  farbe: '' }
   };
   const SP_WOCHENTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-
-  /** Ob diese Attribute einen Schichtplan tragen. */
-  function istSchichtplan(attrs) {
-    const t = attrs && attrs.tage;
-    return Array.isArray(t) && t.length > 0 && t.every(e => e && typeof e === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String(e.tag || '')));
-  }
-
-  /** Die Tage des Plans, geprueft und nach Datum geordnet. */
-  function schichtplanTage(attrs) {
-    if (!istSchichtplan(attrs)) return [];
-    return attrs.tage.map(e => ({
-      tag: String(e.tag),
-      schicht: e.schicht == null ? null : String(e.schicht),
-      titel: e.titel == null ? '' : String(e.titel),
-      arbeitstag: e.arbeitstag === true,
-      feiertag: e.feiertag ? String(e.feiertag) : '',
-      beginn: schichtZeit(e.beginn), ende: schichtZeit(e.ende)
-    })).sort((a, b) => a.tag.localeCompare(b.tag));
-  }
-
-  /** Eine Zeitangabe als { ms, uhr } -- oder null, wenn sie fehlt oder kein Datum ist. */
-  function schichtZeit(iso) {
-    if (!iso) return null;
-    const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return null;
-    const m = /T(\d{2}:\d{2})/.exec(String(iso));
-    return { ms, uhr: m ? m[1] : '' };
-  }
-
-  /** frueh | spaet | nacht | arbeit | frei | leer */
-  function schichtplanArt(e) {
-    const s = String((e && e.schicht) || '').toLowerCase();
-    if (/^(frei|urlaub|krank|feiertag)/.test(s)) return 'frei';
-    if (/^(frueh|früh|f$)/.test(s)) return 'frueh';
-    if (/^(spaet|spät|s$)/.test(s)) return 'spaet';
-    if (/^(nacht|n$)/.test(s)) return 'nacht';
-    // Arbeit ohne Schichtart bleibt "Arbeit". Aus der Uhrzeit auf Frueh/Spaet/Nacht zu schliessen
-    // behauptete etwas, das im Plan nicht steht -- im echten Stand sind das die Tage, die noch
-    // nach dem Normalmuster (05:40-15:30) vorbelegt sind.
-    if (e && (e.arbeitstag || e.beginn)) return 'arbeit';
-    // Eine ausdruecklich eingetragene, uns unbekannte Art ohne Arbeit (z. B. "kur") ist frei.
-    return s ? 'frei' : 'leer';
-  }
-
-  /** Was als Name der Schicht dasteht. Freie Tage heissen in den Daten "Arbeit" -- siehe oben. */
-  function schichtplanTitel(e) {
-    const art = schichtplanArt(e);
-    if (art === 'frei') return (e.titel && e.titel !== 'Arbeit') ? e.titel : 'Frei';
-    if (art === 'leer') return SCHICHT_ARTEN.leer.name;
-    return e.titel || SCHICHT_ARTEN[art].name;
-  }
 
   function spSchluessel(d) {
     const zwei = (n) => String(n).padStart(2, '0');
@@ -886,120 +835,158 @@
     const [j, m, t] = tag.split('-').map(Number);
     return new Date(j, m - 1, t);
   }
+  function spTagDavor(tag) { const d = spDatum(tag); d.setDate(d.getDate() - 1); return spSchluessel(d); }
   /** "Sa, 19.12." -- und fuer heute/morgen das Wort, das man ohnehin denkt. */
   function spTagText(tag, heute, mitWort) {
     if (mitWort && tag === heute) return 'heute';
     const d = spDatum(tag);
-    if (mitWort) {
-      const morgen = spDatum(heute); morgen.setDate(morgen.getDate() + 1);
-      if (tag === spSchluessel(morgen)) return 'morgen';
-    }
+    if (mitWort && spTagDavor(tag) === heute) return 'morgen';
     return SP_WOCHENTAGE[d.getDay()] + ', ' + d.getDate() + '.' + (d.getMonth() + 1) + '.';
   }
-  const spZeitraum = (e) => (e.beginn && e.ende) ? `${e.beginn.uhr} – ${e.ende.uhr} Uhr` : (e.beginn ? `ab ${e.beginn.uhr} Uhr` : '');
+  const spGross = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
+
+  /** Frueh, Spaet, Nacht oder Frei am Titel erkannt -- sonst ein Termin. */
+  function kalenderArt(titel) {
+    const t = String(titel || '').toLowerCase();
+    if (/fr(ü|ue)h(dienst|schicht)/.test(t)) return 'frueh';
+    if (/sp(ä|ae)t(dienst|schicht)/.test(t)) return 'spaet';
+    if (/nacht(dienst|schicht)/.test(t)) return 'nacht';
+    if (/^(frei|urlaub|dienstfrei|freischicht)\b/.test(t)) return 'frei';
+    return 'termin';
+  }
+  /** Die Wege zum Dienst und zurueck: in der Liste ja, in der grossen Zeile nur, wenn sie laufen. */
+  function kalenderNebensache(titel) {
+    return /^(anfahrt|heimweg|hinweg|r(ü|ue)ckweg)\s*:/i.test(String(titel || ''));
+  }
+
+  /** Die Termine, geprueft und nach Beginn geordnet. */
+  function kalenderTermine(events) {
+    const raus = [];
+    for (const e of (Array.isArray(events) ? events : [])) {
+      if (!e || !e.start) continue;
+      const start = String(e.start), ende = e.end ? String(e.end) : '';
+      const titel = String(e.summary || '').trim() || 'Termin';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+        // Ganztaegig. Das Ende ist der Tag danach; fehlt es, ist es ein einzelner Tag.
+        const letzter = /^\d{4}-\d{2}-\d{2}$/.test(ende) && ende > start ? spTagDavor(ende) : start;
+        raus.push({ titel, ganztags: true, tag: start, letzterTag: letzter, ms: spDatum(start).getTime(), endeMs: 0, uhr: '', endeUhr: '' });
+        continue;
+      }
+      const ms = Date.parse(start);
+      if (!Number.isFinite(ms)) continue;
+      const endeMs = Number.isFinite(Date.parse(ende)) ? Date.parse(ende) : ms;
+      const uhr = (z) => { const m = /T(\d{2}:\d{2})/.exec(z); return m ? m[1] : ''; };
+      raus.push({ titel, ganztags: false, tag: start.slice(0, 10), letzterTag: start.slice(0, 10),
+        ms, endeMs, uhr: uhr(start), endeUhr: uhr(ende) });
+    }
+    return raus.sort((a, b) => a.tag.localeCompare(b.tag) || (a.ganztags === b.ganztags ? a.ms - b.ms : (a.ganztags ? -1 : 1)));
+  }
+  const kalenderZeitraum = (e) => e.ganztags ? 'ganztägig'
+    : (e.endeUhr && e.endeMs > e.ms ? `${e.uhr} – ${e.endeUhr} Uhr` : `${e.uhr} Uhr`);
 
   /**
    * Was JETZT gilt -- die Auskunft, die gross auf der Karte steht.
    *
-   * Zurueck: { zustand, art, stand, titel, zeit, schluessel }
-   *   zustand  'dienst' (laeuft) | 'spaeter' (heute, noch nicht begonnen) | 'vorbei' (heute
-   *            schon gewesen) | 'frei' | 'leer' (nichts eingetragen) | 'ohne' (kein Plan)
-   *   stand    das grosse Wort ("Im Dienst", "Frei", "Heute", "Feierabend")
-   *   titel    die Zeile darunter, zeit die dritte
+   * Zurueck: { zustand, art, stand, titel, zeit, dann, schluessel }
+   *   zustand  'jetzt' (laeuft) | 'heute' (kommt heute noch) | 'ganz' (ganztaegig heute)
+   *            | 'naechster' (erst an einem anderen Tag) | 'leer'
+   *   stand    das grosse Wort: WANN ("Jetzt", "Heute", "Morgen", "Sa, 19.12.")
+   *   titel    WAS, zeit die Uhrzeit dazu, dann was danach kommt (nur bei 'ganz')
    *   schluessel  aendert sich genau dann, wenn sich die Auskunft aendert -- daran haengt, ob
-   *            die Karte neu gezeichnet wird (die Zustaende in Home Assistant aendern sich um
-   *            21:20 ja nicht, wenn der Dienst beginnt)
+   *            die Karte neu gezeichnet wird, denn um 21:20 aendert sich in Home Assistant
+   *            nicht unbedingt etwas
    */
-  function schichtplanLage(tage, jetzt, heuteTag) {
+  function kalenderLage(termine, jetzt, heuteTag) {
     const t = (jetzt instanceof Date ? jetzt : new Date()).getTime();
     const heute = heuteTag || spSchluessel(new Date(t));
-    if (!tage || !tage.length) {
-      return { zustand: 'ohne', art: 'leer', stand: 'Kein Plan', titel: '', zeit: '', schluessel: 'ohne' };
-    }
-    const dienst = (e) => e.beginn && e.ende;
-    const naechster = tage.find(e => dienst(e) && e.beginn.ms > t);
-    const dann = () => {
-      if (!naechster) return '';
-      return `${spTagText(naechster.tag, heute, true)} ${schichtplanTitel(naechster)} ab ${naechster.beginn.uhr} Uhr`;
-    };
-    const mitGross = (text) => text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+    const liste = termine || [];
+    const zeitlich = liste.filter(e => !e.ganztags);
+    const wichtigZuerst = (l) => l.find(e => !kalenderNebensache(e.titel)) || l[0];
 
-    // 1. Laeuft gerade ein Dienst? Das kann auch der von gestern sein (Nachtschicht).
-    const laeuft = tage.find(e => dienst(e) && e.beginn.ms <= t && t < e.ende.ms);
-    if (laeuft) {
-      return { zustand: 'dienst', art: schichtplanArt(laeuft), stand: 'Im Dienst', titel: schichtplanTitel(laeuft),
-        zeit: `bis ${laeuft.ende.uhr} Uhr`, schluessel: 'dienst:' + laeuft.tag + ':' + heute };
+    // 1. Laeuft gerade etwas? Das kann auch der Dienst von gestern sein (Nachtschicht).
+    const laufend = wichtigZuerst(zeitlich.filter(e => e.ms <= t && t < e.endeMs).reverse());
+    if (laufend) {
+      return { zustand: 'jetzt', art: kalenderArt(laufend.titel), stand: 'Jetzt', titel: laufend.titel,
+        zeit: `bis ${laufend.endeUhr} Uhr`, dann: '', schluessel: 'jetzt:' + laufend.ms + ':' + laufend.titel };
     }
-    const e = tage.find(x => x.tag === heute);
-    // 2. Heute steht ein Dienst an, der noch nicht begonnen hat.
-    if (e && dienst(e) && e.beginn.ms > t) {
-      return { zustand: 'spaeter', art: schichtplanArt(e), stand: 'Heute', titel: schichtplanTitel(e),
-        zeit: spZeitraum(e), schluessel: 'spaeter:' + heute };
+    // Was als Naechstes kommt -- fuer "dann ..." und fuer den Fall, dass heute nichts ist.
+    const kommend = liste.filter(e => (e.ganztags ? e.tag > heute : e.ms > t));
+    const ersterTag = kommend.length ? kommend[0].tag : '';
+    const naechster = wichtigZuerst(kommend.filter(e => e.tag === ersterTag));
+    const dannText = (e) => `${spTagText(e.tag, heute, true)} ${e.titel}` + (e.ganztags ? '' : ` ab ${e.uhr} Uhr`);
+
+    // 2. Heute kommt noch etwas.
+    if (naechster && naechster.tag === heute) {
+      return { zustand: 'heute', art: kalenderArt(naechster.titel), stand: 'Heute', titel: naechster.titel,
+        zeit: kalenderZeitraum(naechster), dann: '', schluessel: 'heute:' + heute + ':' + naechster.ms + ':' + naechster.titel };
     }
-    // 3. Der Dienst von heute ist vorbei.
-    if (e && dienst(e) && e.ende.ms <= t) {
-      return { zustand: 'vorbei', art: 'frei', stand: 'Feierabend', titel: `seit ${e.ende.uhr} Uhr`,
-        zeit: mitGross(dann()), schluessel: 'vorbei:' + heute + ':' + (naechster ? naechster.tag : '') };
+    // 3. Ein ganztaegiger Eintrag gilt heute ("Frei").
+    const ganz = liste.find(e => e.ganztags && e.tag <= heute && heute <= e.letzterTag);
+    if (ganz) {
+      return { zustand: 'ganz', art: kalenderArt(ganz.titel), stand: 'Heute', titel: ganz.titel,
+        zeit: ganz.letzterTag > heute ? 'bis ' + spTagText(ganz.letzterTag, heute, false) : 'ganztägig',
+        dann: naechster ? 'Dann ' + dannText(naechster) : '',
+        schluessel: 'ganz:' + heute + ':' + ganz.titel + ':' + (naechster ? naechster.ms : '') };
     }
-    // 4. Ein Arbeitstag, zu dem der Plan keine Uhrzeit kennt.
-    const art = e ? schichtplanArt(e) : 'leer';
-    if (art === 'arbeit') {
-      return { zustand: 'leer', art, stand: 'Arbeitstag', titel: 'ohne Uhrzeit im Plan', zeit: mitGross(dann()),
-        schluessel: 'arbeit:' + heute + ':' + (naechster ? naechster.tag : '') };
-    }
-    // 5. Frei. Bis wann, sagt der Tag vor dem naechsten Dienst. Ein Tag OHNE Eintrag gilt hier
-    //    auch als frei (kein Arbeitstag) -- "Kein Eintrag" in Gross wuerde am Wochenende nur
-    //    verwirren. In der Leiste bleibt der Unterschied sichtbar: Dort ist nur der ausdruecklich
-    //    freie Tag gruen.
-    let bis = '';
+    // 4. Heute ist nichts (mehr) -- der naechste Tag, an dem etwas steht.
     if (naechster) {
-      const letzter = spDatum(naechster.tag); letzter.setDate(letzter.getDate() - 1);
-      const letzterTag = spSchluessel(letzter);
-      if (letzterTag > heute) bis = 'bis ' + spTagText(letzterTag, heute, false);
-      else if (letzterTag === heute) bis = 'heute';
+      return { zustand: 'naechster', art: kalenderArt(naechster.titel), stand: spGross(spTagText(naechster.tag, heute, true)),
+        titel: naechster.titel, zeit: kalenderZeitraum(naechster), dann: '',
+        schluessel: 'naechster:' + heute + ':' + naechster.ms + ':' + naechster.titel };
     }
-    return { zustand: 'frei', art: 'frei', stand: 'Frei',
-      titel: (e && e.feiertag) || bis || (art === 'leer' ? 'kein Dienst eingetragen' : schichtplanTitel(e)),
-      zeit: naechster ? 'Dann ' + dann() : '',
-      schluessel: 'frei:' + heute + ':' + (naechster ? naechster.tag : '') };
+    return { zustand: 'leer', art: 'leer', stand: 'Keine Termine', titel: '', zeit: '', dann: '', schluessel: 'leer:' + heute };
   }
 
-  /** Der Schluessel der Lage aus dem Zustand einer Entitaet -- fuer die Neuzeichnen-Signatur. */
-  function schichtplanSchluessel(state, jetzt) {
-    const attrs = (state && state.attributes) || {};
-    return schichtplanLage(schichtplanTage(attrs), jetzt || new Date()).schluessel;
+  /** Der Schluessel der Lage aus den rohen Terminen -- fuer die Neuzeichnen-Signatur. */
+  function kalenderSchluessel(events, jetzt) {
+    return kalenderLage(kalenderTermine(events), jetzt || new Date()).schluessel;
+  }
+
+  /** Was an einem Tag steht: die Termine, die dort beginnen, und die ganztaegigen, die ihn decken. */
+  function kalenderAmTag(termine, tag) {
+    return (termine || []).filter(e => e.ganztags ? (e.tag <= tag && tag <= e.letzterTag) : e.tag === tag);
+  }
+  /**
+   * Die Art eines Tages: der Dienst vor dem freien Tag, der vor dem gewoehnlichen Termin.
+   * Die Wege zaehlen nicht: Der Heimweg von der Nachtschicht liegt am Morgen des freien Tages --
+   * und der ist frei, kein "Nachtdienst".
+   */
+  function kalenderTagArt(amTag) {
+    const zaehlt = amTag.filter(e => !kalenderNebensache(e.titel));
+    if (!zaehlt.length) return 'leer';
+    const arten = zaehlt.filter(e => !e.ganztags).map(e => kalenderArt(e.titel))
+      .concat(zaehlt.filter(e => e.ganztags).map(e => kalenderArt(e.titel)));
+    return arten.find(a => a !== 'termin') || 'termin';
   }
 
   /** Die naechsten `anzahl` Tage ab heute, lueckenlos -- fuer die Leiste auf der Karte. */
-  function schichtplanVorschau(tage, jetzt, anzahl, heuteTag) {
+  function kalenderVorschau(termine, jetzt, anzahl, heuteTag) {
     const heute = heuteTag || spSchluessel(jetzt instanceof Date ? jetzt : new Date());
-    const nach = new Map((tage || []).map(e => [e.tag, e]));
     const raus = [];
     const d = spDatum(heute);
     for (let i = 0; i < anzahl; i++) {
       const tag = spSchluessel(d);
-      const e = nach.get(tag) || { tag, schicht: null, titel: '', arbeitstag: false, feiertag: '', beginn: null, ende: null };
-      const art = schichtplanArt(e);
+      const amTag = kalenderAmTag(termine, tag);
+      const art = kalenderTagArt(amTag);
+      const haupt = amTag.find(e => !e.ganztags && !kalenderNebensache(e.titel));
       raus.push({
         tag, art, heute: i === 0, wochentag: SP_WOCHENTAGE[d.getDay()], zahl: d.getDate(),
-        wochenende: d.getDay() === 0 || d.getDay() === 6, feiertag: e.feiertag,
-        kurz: SCHICHT_ARTEN[art].kurz, titel: schichtplanTitel(e), ab: e.beginn ? e.beginn.uhr : '',
-        zeit: spZeitraum(e)
+        wochenende: d.getDay() === 0 || d.getDay() === 6,
+        kurz: TERMIN_ARTEN[art].kurz, ab: haupt ? haupt.uhr : '',
+        titel: amTag.filter(e => !kalenderNebensache(e.titel)).map(e => e.titel + (e.ganztags ? '' : ' ' + kalenderZeitraum(e))).join(', ')
       });
       d.setDate(d.getDate() + 1);
     }
     return raus;
   }
 
-  /** Der Plan als Monatsraster -- das Detailfenster. */
-  function detailSchichtplan(attrs, jetzt) {
-    const tage = schichtplanTage(attrs);
-    if (!tage.length) return '<div class="graph-empty">In dieser Entität steht kein Schichtplan.</div>';
+  /** Der Kalender als Monatsraster mit der Liste der naechsten Termine -- das Detailfenster. */
+  function detailKalender(events, jetzt) {
+    const termine = kalenderTermine(events);
+    if (!termine.length) return '<div class="graph-empty">In diesem Kalender stehen keine Termine.</div>';
     const heute = spSchluessel(jetzt);
-    const nach = new Map(tage.map(e => [e.tag, e]));
-    // Vom laufenden Monat bis zu dem des letzten EINGETRAGENEN Tages, hoechstens drei.
-    const eingetragen = tage.filter(e => schichtplanArt(e) !== 'leer');
-    const letzter = spDatum((eingetragen.length ? eingetragen[eingetragen.length - 1] : tage[tage.length - 1]).tag);
+    // Vom laufenden Monat bis zu dem des letzten Termins, hoechstens drei.
+    const letzter = spDatum(termine[termine.length - 1].letzterTag);
     const start = spDatum(heute);
     const monate = [];
     const lauf = new Date(start.getFullYear(), start.getMonth(), 1);
@@ -1017,13 +1004,12 @@
       for (let i = 0; i < (erster.getDay() + 6) % 7; i++) zellen.push('<div class="dk-leer"></div>');
       for (let tag = 1; tag <= imMonat; tag++) {
         const schl = spSchluessel(new Date(jahr, monat, tag));
-        const e = nach.get(schl);
-        const art = e ? schichtplanArt(e) : 'leer';
-        if (art !== 'leer') vorkommend.add(art);
-        const info = e && art !== 'leer' ? schichtplanTitel(e) + (spZeitraum(e) ? ', ' + spZeitraum(e) : '') : '';
-        zellen.push(`<div class="dk-tag sp-zelle sp-a-${art}${schl === heute ? ' dk-heute' : ''}${e && e.feiertag ? ' sp-feiertag' : ''}"
-          ${info || (e && e.feiertag) ? `title="${esc([info, e && e.feiertag].filter(Boolean).join(' · '))}"` : ''}>
-          <span class="dk-zahl">${tag}</span>${e && e.beginn ? `<span class="sp-zelle-ab">${esc(e.beginn.uhr)}</span>` : ''}
+        const v = kalenderVorschau(termine, null, 1, schl)[0];
+        // Vergangene Tage des laufenden Monats kennt der Abruf nicht -- sie bleiben leer.
+        if (v.art !== 'leer') vorkommend.add(v.art);
+        zellen.push(`<div class="dk-tag sp-zelle sp-a-${v.art}${schl === heute ? ' dk-heute' : ''}"
+          ${v.titel ? `title="${esc(v.titel)}"` : ''}>
+          <span class="dk-zahl">${tag}</span>${v.ab ? `<span class="sp-zelle-ab">${esc(v.ab)}</span>` : ''}
         </div>`);
       }
       return `
@@ -1036,14 +1022,26 @@
         </div>`;
     };
     const raster = monate.map(monatBauen).join('');
-    const lage = schichtplanLage(tage, jetzt);
+    const lage = kalenderLage(termine, jetzt);
+    const t = jetzt.getTime();
+    // Die Liste: was laeuft und was kommt, ohne die Wege -- zwoelf Zeilen, mehr liest niemand.
+    const liste = termine.filter(e => !kalenderNebensache(e.titel))
+      .filter(e => e.ganztags ? e.letzterTag >= heute : e.endeMs > t).slice(0, 12);
     return `
       <div class="sp-detail-lage sp-a-${lage.art}"><strong>${esc(lage.stand)}</strong>
         ${esc([lage.titel, lage.zeit].filter(Boolean).join(' · '))}</div>
-      <div class="dk-monate">${raster}</div>
+      <div class="dk-monate sp-monate">${raster}</div>
       <div class="dk-legende">
-        ${['frueh', 'spaet', 'nacht', 'arbeit', 'frei'].filter(a => vorkommend.has(a)).map(a =>
-          `<span><span class="dk-punkt sp-a-${a} sp-punkt"></span>${esc(SCHICHT_ARTEN[a].name)}</span>`).join('')}
+        ${['frueh', 'spaet', 'nacht', 'frei', 'termin'].filter(a => vorkommend.has(a)).map(a =>
+          `<span><span class="dk-punkt sp-a-${a} sp-punkt"></span>${esc(TERMIN_ARTEN[a].name)}</span>`).join('')}
+      </div>
+      <div class="sp-liste">
+        ${liste.map(e => `
+          <div class="sp-zeile sp-a-${kalenderArt(e.titel)}">
+            <span class="sp-zeile-tag">${esc(spGross(spTagText(e.tag > heute ? e.tag : heute, heute, true)))}</span>
+            <span class="sp-zeile-zeit">${esc(e.ganztags ? (e.letzterTag > (e.tag > heute ? e.tag : heute) ? 'bis ' + spTagText(e.letzterTag, heute, false) : 'ganztägig') : kalenderZeitraum(e))}</span>
+            <span class="sp-zeile-titel">${esc(e.titel)}</span>
+          </div>`).join('')}
       </div>`;
   }
 
@@ -1068,9 +1066,6 @@
     if (domain === 'light') return attrs.brightness !== undefined ? 'light' : 'switch';
     if (domain === 'switch' || domain === 'input_boolean') return 'switch';
     if (domain === 'binary_sensor') return 'switch';
-    // Vor allen Messkarten: Der Schichtplan-Sensor hat als Zustand eine Zahl (wie viele Tage er
-    // kennt) und wuerde sonst eine Ringkarte mit "67".
-    if (domain === 'sensor' && istSchichtplan(attrs)) return 'schichtplan';
     if (NUMERIC_DOMAINS.includes(domain) && isTemperature(entity_id, attrs)) return 'temperature';
     if (NUMERIC_DOMAINS.includes(domain) && isWind(entity_id, attrs)) return 'wind';
     if (NUMERIC_DOMAINS.includes(domain) && isRain(entity_id, attrs)) return 'rain';
@@ -1097,7 +1092,7 @@
     if (domain === 'light') return ['light', 'switch'];
     if (domain === 'switch' || domain === 'input_boolean' || domain === 'fan') return ['switch'];
     if (domain === 'binary_sensor') return ['switch', 'sensor'];
-    if (domain === 'sensor' && istSchichtplan(attrs)) return ['schichtplan', 'sensor'];
+    if (domain === 'calendar') return ['waste', 'kalender'];
     if (NUMERIC_DOMAINS.includes(domain)) {
       const base = ['gauge', 'graph', 'sensor'];
       if (isRain(entity_id, attrs)) return ['rain', ...base];
@@ -2562,9 +2557,9 @@
       return kopf + detailAbfallkalender(opts.waste, settings);
     }
 
-    // Der Schichtplan als Monatsraster -- sein Rohzustand ist die Zahl der bekannten Tage.
-    if (type === 'schichtplan' && !debug) {
-      return kopf + detailSchichtplan(attrs, opts.jetzt || new Date());
+    // Der Kalender als Monatsraster mit den naechsten Terminen -- sein Rohzustand ist `off`.
+    if (type === 'kalender' && !debug) {
+      return kopf + detailKalender(opts.kalender, opts.jetzt || new Date());
     }
 
     const roh = state ? state.state : null;
@@ -2621,7 +2616,7 @@
   // Die Uhr ist ausdruecklich NICHT dabei: Eine Uhr in Gross sagt dasselbe wie die Uhr in
   // Klein. Das Foto auch nicht, das IST schon die grosse Ansicht.
   const DETAIL_TYPEN = ['energy', 'graph', 'gauge', 'temperature', 'humidity', 'pressure',
-    'wind', 'rain', 'solar', 'sensor', 'forecast', 'waste', 'radar', 'fluegeltor', 'schichtplan'];
+    'wind', 'rain', 'solar', 'sensor', 'forecast', 'waste', 'radar', 'fluegeltor', 'kalender'];
 
   // EINSTELLEN laesst sich der Ort dagegen auch bei Wind, Regen und Ringkarte. Das ist der
   // Unterschied zwischen einer Vorgabe und einem Verbot: Auf dem Bildschirmschoner ordnet die
@@ -3801,37 +3796,38 @@
           </div>`
         : `<div class="name">${name}</div>
            <div class="graph-empty">${esc(opts.wasteError || 'Keine Termine gefunden')}</div>`}`;
-    } else if (type === 'schichtplan') {
+    } else if (type === 'kalender') {
       // Dieselbe Anatomie wie die Muelltermine: Symbol und das grosse Wort in einer Zeile, darunter
       // was genau, dann der Name -- und unten die naechsten Tage als Leiste.
-      const tage = schichtplanTage(attrs);
+      const termine = kalenderTermine(opts.kalender);
       const jetzt = opts.jetzt || new Date();
-      const lage = schichtplanLage(tage, jetzt);
-      card.dataset.spZustand = lage.zustand;
+      const lage = kalenderLage(termine, jetzt);
+      card.dataset.spArt = lage.art;
       // Die Farbe der Schichtart wird der Kartenakzent -- an ihr erkennt man aus der Entfernung
-      // "Nacht" oder "frei", bevor man ein Wort liest.
-      if (SCHICHT_ARTEN[lage.art].farbe) card.style.setProperty('--kachel-akzent', SCHICHT_ARTEN[lage.art].farbe);
-      const leiste = tage.length ? schichtplanVorschau(tage, jetzt, 14) : [];
+      // "Nacht" oder "frei", bevor man ein Wort liest. Ein gewoehnlicher Termin faerbt nicht.
+      if (lage.art !== 'termin' && TERMIN_ARTEN[lage.art].farbe) card.style.setProperty('--kachel-akzent', TERMIN_ARTEN[lage.art].farbe);
+      const leiste = termine.length ? kalenderVorschau(termine, jetzt, 14) : [];
       card.innerHTML = `
         <div class="row sp-kopf">
-          <span class="icon">${symbolFuer(settings, ICONS.schichtplan)}</span>
+          <span class="icon">${symbolFuer(settings, ICONS.kalender)}</span>
           <div class="sp-stand">${esc(lage.stand)}</div>
         </div>
-        ${tage.length ? `
+        ${termine.length ? `
           <div class="value sp-titel">${esc(lage.titel)}</div>
           ${lage.zeit ? `<div class="sp-zeit">${esc(lage.zeit)}</div>` : ''}
+          ${lage.dann ? `<div class="sp-dann">${esc(lage.dann)}</div>` : ''}
           <div class="name">${name}</div>
           <div class="sp-leiste">
             ${leiste.map(t => `
-              <div class="sp-tag sp-a-${t.art}${t.heute ? ' sp-heute' : ''}${t.wochenende ? ' sp-we' : ''}${t.feiertag ? ' sp-feiertag' : ''}"
-                title="${esc([t.wochentag + ' ' + t.zahl + '.', t.titel, t.zeit, t.feiertag].filter(Boolean).join(' · '))}">
+              <div class="sp-tag sp-a-${t.art}${t.heute ? ' sp-heute' : ''}${t.wochenende ? ' sp-we' : ''}"
+                title="${esc([t.wochentag + ' ' + t.zahl + '.', t.titel].filter(Boolean).join(' · '))}">
                 <span class="sp-wt">${t.wochentag}</span>
                 <span class="sp-chip"><span class="sp-zahl">${t.zahl}</span>${t.kurz ? `<span class="sp-kurz">${t.kurz}</span>` : ''}</span>
                 <span class="sp-ab">${esc(t.ab)}</span>
               </div>`).join('')}
           </div>`
         : `<div class="name">${name}</div>
-           <div class="graph-empty">In dieser Entität steht kein Schichtplan.</div>`}`;
+           <div class="graph-empty">${esc(opts.kalenderError || 'In diesem Kalender stehen keine Termine.')}</div>`}`;
     } else if (type === 'photo') {
       const cardId = entity_id; // z.B. "photo:1712345678" -- eindeutig pro Karte
       const urls = fotoUrls(cardId, settings, opts.apiBase);
@@ -4832,8 +4828,8 @@
     sensornameDeutsch, SENSORNAMEN,
     ORT_TYPEN_WAHL, SYMBOL_HG_TYPEN,
     DETAIL_TYPEN,
-    istSchichtplan, schichtplanTage, schichtplanArt, schichtplanTitel, schichtplanLage, schichtplanSchluessel,
-    schichtplanVorschau, detailSchichtplan, SCHICHT_ARTEN,
+    kalenderTermine, kalenderArt, kalenderNebensache, kalenderLage, kalenderSchluessel, kalenderVorschau,
+    detailKalender, TERMIN_ARTEN,
     verlaufStunden,
     detailInhalt,
     // Der Dashboard-Typ "Status" als reine Funktionen: rein die Zustaende, raus der Text.

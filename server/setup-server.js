@@ -1036,7 +1036,11 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
       const normalized = (Array.isArray(events) ? events : [])
         .map(e => ({
           summary: e.summary || e.message || '',
-          start: (e.start && (e.start.dateTime || e.start.date)) || e.start || null
+          start: (e.start && (e.start.dateTime || e.start.date)) || e.start || null,
+          // Fuer die Kalender-Karte: wann es endet und ob es ganztaegig ist. Die Muelltermine
+          // lesen beides nicht. Bei ganztaegigen Eintraegen ist `end` der Tag DANACH.
+          end: (e.end && (e.end.dateTime || e.end.date)) || (typeof e.end === 'string' ? e.end : null),
+          allDay: !!(e.start && e.start.date && !e.start.dateTime)
         }))
         .filter(e => e.start)
         .sort((a, b) => new Date(a.start) - new Date(b.start));

@@ -29,20 +29,20 @@
 <script src="../../renderer/shared/mdi-pfade.js"></script>
 <script>
 const Z = (state, attributes = {}, last_changed) => ({ state, attributes, last_changed });
-// Vierzehn Tage Schichtplan ab heute: frei, Spaet, Nacht, Nacht, frei ... im Aufbau, den
-// sensor.kalender_schichtplan liefert.
-function SCHICHT_TAGE() {
-  const muster = ['nacht', 'frei', 'frei', 'spaet', 'spaet', 'nacht', 'nacht', 'frei', 'frei', 'frei', 'frueh', 'frueh', null, 'frei'];
-  const zeiten = { frueh: ['05:40', '14:00', 0], spaet: ['13:25', '21:55', 0], nacht: ['21:20', '06:00', 1] };
-  const name = { frueh: 'Frühdienst', spaet: 'Spätdienst', nacht: 'Nachtdienst' };
-  return muster.map((art, i) => {
+// Zwei Wochen Dienstplan ab heute, in der Form von /api/ha/calendar-events.
+function KALENDER_TERMINE() {
+  const muster = ['nacht', 'frei', 'frei', 'spaet', 'spaet', 'nacht', 'nacht', 'frei', 'frei', 'frei', null, 'termin', null, 'frei'];
+  const zeiten = { spaet: ['13:25', '21:55', 0, 'Spätdienst'], nacht: ['21:20', '06:00', 1, 'Nachtdienst'], termin: ['15:00', '16:00', 0, 'Zahnarzt'] };
+  const tag = (x) => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  const raus = [];
+  muster.forEach((art, i) => {
     const d = new Date(); d.setDate(d.getDate() + i);
-    const tag = (x) => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    const danach = new Date(d); danach.setDate(danach.getDate() + 1);
+    if (art === 'frei') raus.push({ summary: 'Frei', start: tag(d), end: tag(danach), allDay: true });
     const z = zeiten[art];
-    const ende = new Date(d); if (z) ende.setDate(ende.getDate() + z[2]);
-    return { tag: tag(d), schicht: art, titel: name[art] || 'Arbeit', arbeitstag: !!z, feiertag: null,
-      beginn: z ? tag(d) + 'T' + z[0] + ':00+01:00' : null, ende: z ? tag(ende) + 'T' + z[1] + ':00+01:00' : null };
+    if (z) raus.push({ summary: z[3], start: tag(d) + 'T' + z[0] + ':00+01:00', end: tag(z[2] ? danach : d) + 'T' + z[1] + ':00+01:00', allDay: false });
   });
+  return raus;
 }
 
 // Ein Querschnitt: bunte Typen, neutrale Typen, an und aus, mit und ohne Bedienelemente.
@@ -85,9 +85,9 @@ const KARTEN = [
   ['fan.schlafzimmer',    'fan',         Z('on',   { friendly_name: 'Ventilator', percentage: 40, percentage_step: 10 }), 1, 1],
   ['lock.haustuer',       'lock',        Z('locked', { friendly_name: 'Haustür' }), 1, 1],
   ['sensor.zaehler',      'sensor',      Z('4231.7', { friendly_name: 'Zählerstand', unit_of_measurement: 'kWh' }), 1, 1],
-  // Der Schichtplan in zwei Formen. Alle Groessen und Zustaende stehen in schicht-probe.html.
-  ['sensor.schichtplan',  'schichtplan', Z('14', { friendly_name: 'Schichtplan', tage: SCHICHT_TAGE() }), 2, 2],
-  ['sensor.schichtplan1', 'schichtplan', Z('14', { friendly_name: 'Schichtplan', tage: SCHICHT_TAGE() }), 1, 1],
+  // Die Kalender-Karte in zwei Formen. Alle Groessen und Zustaende stehen in schicht-probe.html.
+  ['calendar.arbeit',     'kalender',    Z('off', { friendly_name: 'Kalender Arbeit' }), 2, 2],
+  ['calendar.arbeit1',    'kalender',    Z('off', { friendly_name: 'Kalender Arbeit' }), 1, 1],
   // Die Wasseruhr: drei Karten, die ihr Symbol gross und blass im Hintergrund tragen. Ohne
   // diese Faelle hier bliebe ungeprueft, ob ein Strich-Symbol (eingebaut) und ein
   // Flaechen-Symbol (aus Home Assistant) als Silhouette beide taugen -- das eine wird zum
@@ -195,6 +195,7 @@ const nur = new URLSearchParams(location.search).get('nur');
   const el = DashboardRender.buildCard(id, zustand, typ, { cols: c, rows: r }, {
     editable: false, apiBase: '', statesById: { 'light.dauerauf': { state: 'on' } }, history: VERLAEUFE[id], akzent: sensorFarben[id],
     energy: ENERGIE[id],
+    kalender: typ === 'kalender' ? KALENDER_TERMINE() : undefined,
     // Gemessene Fahrzeit fuer die kalibrierten Tore -- 18 Sekunden auf.
     torZeiten: id.startsWith('cover.tor_') && id !== 'cover.tor_zu' ? { oeffnen: 18, schliessen: 20 } : undefined,
     settings: id.startsWith('wasser.') ? { symbolHintergrund: true }

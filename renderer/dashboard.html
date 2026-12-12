@@ -710,6 +710,10 @@ async function kartenZusatz(entry, type) {
     const wr = await ensureWasteEvents(entry.entity_id);
     zusatz.waste = wr.events; zusatz.wasteError = wr.error;
   }
+  if (type === 'kalender') {
+    const kr = await ensureKalenderEvents(entry.entity_id);
+    zusatz.kalender = kr.events; zusatz.kalenderError = kr.error;
+  }
   if (type === 'energy') {
     zusatz.energy = {
       grid: statesById[einst.gridEntity], gridReturn: statesById[einst.gridReturnEntity],
@@ -722,6 +726,26 @@ async function kartenZusatz(entry, type) {
     };
   }
   return zusatz;
+}
+
+// Die Termine der Kalender-Karte. Ein eigener Speicher neben dem der Muelltermine: Die Abfuhr
+// aendert sich alle paar Wochen (6 Stunden genuegen), ein Dienstplan oder Termin heute noch
+// (10 Minuten, siehe unten). 45 Tage: so weit reicht das Monatsraster im Detailfenster.
+let kalenderCache = {};
+async function ensureKalenderEvents(entityId) {
+  if (kalenderCache[entityId]) return kalenderCache[entityId];
+  try {
+    const r = await fetch(`${API}/api/ha/calendar-events?entity_id=${encodeURIComponent(entityId)}&days=45`);
+    const data = await r.json();
+    if (data.ok && Array.isArray(data.events)) {
+      // Auch ein LEERER Kalender wird gemerkt -- "keine Termine" ist eine Auskunft, kein Fehler.
+      kalenderCache[entityId] = { events: data.events, error: '' };
+      return kalenderCache[entityId];
+    }
+    return { events: [], error: data.error || 'Kalender nicht erreichbar' };   // nicht merken -> neuer Versuch
+  } catch (e) {
+    return { events: [], error: String(e.message || e) };
+  }
 }
 
 let wasteCache = {};
@@ -975,20 +999,25 @@ function zustandsSignatur(layout) {
     // Die Attribute gehoeren dazu: Eine Klimaanlage aendert beim Verstellen der
     // Zieltemperatur ihren Zustand NICHT, nur ein Attribut.
     return id + '=' + s.state + '#' + JSON.stringify(s.attributes || {});
-  }).join('|') + schichtplanSignatur(layout);
+  }).join('|') + kalenderSignatur(layout);
 }
 
 /**
- * Der Schichtplan aendert seine Auskunft MIT DER UHR, nicht mit Home Assistant: Um 21:20 beginnt
- * der Dienst, um Mitternacht ist "heute" ein anderer Tag -- und kein Zustand hat sich bewegt.
- * Ohne diesen Anteil stuende "Heute Nachtdienst" noch da, wenn die Schicht laengst laeuft.
- * Der Schluessel wechselt nur an diesen Uebergaengen, nicht im Minutentakt.
+ * Die Kalender-Karte aendert ihre Auskunft MIT DER UHR, nicht mit Home Assistant: Um 21:20 beginnt
+ * der Dienst, um Mitternacht ist "heute" ein anderer Tag -- und kein Zustand muss sich bewegt
+ * haben. Ohne diesen Anteil stuende "Heute Nachtdienst" noch da, wenn die Schicht laengst laeuft.
+ * Der Schluessel wechselt nur an diesen Uebergaengen, nicht im Minutentakt. Er liest die Termine
+ * aus dem Speicher -- sind sie noch nicht geholt, holt sie der Aufbau ohnehin gleich.
  */
-function schichtplanSignatur(layout) {
+function kalenderSignatur(layout) {
   const jetzt = new Date();
   return (layout || [])
-    .filter(e => (e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id])) === 'schichtplan')
-    .map(e => '|sp:' + DashboardRender.schichtplanSchluessel(statesById[e.entity_id], jetzt)).join('');
+    .filter(e => (e.card_type || defaultCardType(e.entity_id, statesById[e.entity_id])) === 'kalender')
+    .map(e => '|kal:' + kalenderKartenSchluessel(e.entity_id, jetzt)).join('');
+}
+function kalenderKartenSchluessel(entityId, jetzt) {
+  const k = kalenderCache[entityId];
+  return k ? DashboardRender.kalenderSchluessel(k.events, jetzt) + '#' + k.events.length : '?';
 }
 
 async function render() {
@@ -2323,8 +2352,8 @@ async function schonerKartenBauen() {
     staende.set(entry.entity_id, JSON.stringify([
       type, hell, entry, s && s.state, s && s.attributes,
       torZeiten[entry.entity_id], sensorFarben[entry.entity_id], haNamen[entry.entity_id],
-      // Siehe schichtplanSignatur(): Diese Karte aendert sich mit der Uhr.
-      type === 'schichtplan' ? DashboardRender.schichtplanSchluessel(s, new Date()) : null,
+      // Siehe kalenderSignatur(): Diese Karte aendert sich mit der Uhr.
+      type === 'kalender' ? kalenderKartenSchluessel(entry.entity_id, new Date()) : null,
       fremde.map(id => { const f = id && statesById[id]; return f ? [f.state, f.attributes] : null; })
     ]));
   }
@@ -2666,8 +2695,8 @@ async function detailAktualisieren() {
   const eintrag = { entity_id, settings };
   const zusatz = await kartenZusatz(eintrag, type);
   const stunden = Math.max(24, Number(settings.graphHours) || 0);
-  // Der Schichtplan hat keinen Verlauf, der etwas sagte -- sein Zustand ist die Zahl der Tage.
-  const history = DashboardRender.DETAIL_TYPEN.includes(type) && type !== 'energy' && type !== 'schichtplan'
+  // Ein Kalender hat keinen Verlauf, der etwas sagte -- sein Zustand ist an/aus.
+  const history = DashboardRender.DETAIL_TYPEN.includes(type) && type !== 'energy' && type !== 'kalender'
     ? await ensureHistory(entity_id, stunden) : zusatz.history;
 
   // Die Energiekarte baut ihr Diagramm SELBST -- samt Einheiten-Pruefung, Hausrechnung und
@@ -2683,7 +2712,7 @@ async function detailAktualisieren() {
   }
 
   ziel.innerHTML = DashboardRender.detailInhalt(entity_id, type, statesById[entity_id], {
-    settings, namen: haNamen, history, energy: zusatz.energy, waste: zusatz.waste, diagramm,
+    settings, namen: haNamen, history, energy: zusatz.energy, waste: zusatz.waste, kalender: zusatz.kalender, diagramm,
     // Ab Werk aus: Wer davorsteht, will den Verlauf, nicht die Attributliste. Einstellbar
     // unter Einstellungen -> Panel.
     debug: !!(config && config.debugModus)
@@ -3066,6 +3095,12 @@ function uhrenKartenAktualisieren() {
   setInterval(leerenUndNeuZeichnen(() => { historyCache = {}; }), 5 * 60000);       // Verlauf: 5 Minuten
   setInterval(leerenUndNeuZeichnen(() => { forecastCache = {}; }), 30 * 60000);     // Wettervorhersage: 30 Minuten
   setInterval(leerenUndNeuZeichnen(() => { wasteCache = {}; }), 6 * 60 * 60000);    // Muelltermine: 6 Stunden
+  // Kalender: 10 Minuten -- aber nur, wenn es ueberhaupt eine Kalender-Karte gibt. Ein Neuaufbau
+  // im Zehnminutentakt fuer eine Karte, die niemand hat, waere Arbeit ohne Zweck.
+  setInterval(() => {
+    if (!Object.keys(kalenderCache).length) return;
+    kalenderCache = {}; aufbauErzwingen = true; refresh();
+  }, 10 * 60000);
   setInterval(loadConfig, 10000); // Config kann sich extern aendern (Editor)
 })();
 </script>

@@ -172,6 +172,23 @@ async function ensureForecast(entityId, forecastType) {
   }
 }
 
+// Die Termine fuer die Vorschau der Kalender-Karte (siehe dashboard.html, ensureKalenderEvents).
+let kalenderCache = {};
+async function ensureKalenderEvents(entityId) {
+  if (kalenderCache[entityId]) return kalenderCache[entityId];
+  try {
+    const r = await fetch(`/api/ha/calendar-events?entity_id=${encodeURIComponent(entityId)}&days=45`);
+    const data = await r.json();
+    if (data.ok && Array.isArray(data.events)) {
+      kalenderCache[entityId] = { events: data.events, error: '' };
+      return kalenderCache[entityId];
+    }
+    return { events: [], error: data.error || 'Kalender nicht erreichbar' };
+  } catch (e) {
+    return { events: [], error: String(e.message || e) };
+  }
+}
+
 let wasteCache = {};
 async function ensureWasteEvents(entityId) {
   if (wasteCache[entityId]) return wasteCache[entityId];
@@ -462,10 +479,11 @@ async function renderJetzt() {
     const state = statesById[entry.entity_id];
     const type = entry.card_type || defaultCardType(entry.entity_id, state);
     const span = resolveSpan(entry, type);
-    let history, forecast, forecastError, energy, waste, wasteError;
+    let history, forecast, forecastError, energy, waste, wasteError, kalender, kalenderError;
     if (type === 'graph' || type === 'gauge') history = await ensureHistory(entry.entity_id, (entry.settings || {}).graphHours);
     if (type === 'forecast') { const fr = await ensureForecast(entry.entity_id, (entry.settings || {}).forecastType); forecast = fr.forecast; forecastError = fr.error; }
     if (type === 'waste') { const wr = await ensureWasteEvents(entry.entity_id); waste = wr.events; wasteError = wr.error; }
+    if (type === 'kalender') { const kr = await ensureKalenderEvents(entry.entity_id); kalender = kr.events; kalenderError = kr.error; }
     if (type === 'energy') {
       const es = entry.settings || {};
       energy = {
@@ -484,6 +502,8 @@ async function renderJetzt() {
       energy,
       waste,
       wasteError,
+      kalender,
+      kalenderError,
       apiBase: '',
       photoVersion: type === 'photo' ? (entry.settings || {}).photoVersion : null,
       onPhoto: !!findOverlappingPhoto(entry),
@@ -2157,12 +2177,6 @@ function renderPickerList(query) {
     .filter(e => !existingIds.includes(e.entity_id))
     .filter(e => doms === null || doms.includes(e.domain))
     .filter(e => e.name.toLowerCase().includes(q) || e.entity_id.toLowerCase().includes(q));
-  // Der Schichtplan steht in EINEM Sensor unter Hunderten. Die Liste kennt die Attribute nicht,
-  // aber der Name verraet ihn -- er kommt nach oben, statt dass man ihn suchen muss.
-  if (pickerType === 'schichtplan') {
-    const passt = (e) => (/schichtplan|dienstplan/i.test(e.entity_id + ' ' + e.name) ? 0 : 1);
-    list.sort((a, b) => passt(a) - passt(b));
-  }
   const el = $('pickerList');
   el.innerHTML = '';
   if (!list.length) {
