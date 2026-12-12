@@ -70,6 +70,37 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Schichtplan-Karte (seit 1.0.67, gewünscht am 2026-12-12).** Kartentyp `schichtplan` für
+  `sensor.kalender_schichtplan` aus der HA-Wecker-Integration (Gerät „Kalender“): Der Plan steht
+  als Liste im Attribut `tage` (`tag`, `schicht`, `titel`, `arbeitstag`, `feiertag`, `beginn`,
+  `ende`) — kein eigener Abruf, alles kommt mit dem Zustand. Oben das große Wort („Im Dienst“,
+  „Heute“, „Frei“, „Feierabend“), darunter was genau, unten die nächsten Tage; Antippen zeigt
+  das Monatsraster. Logik als reine Funktionen in `dashboard-render.js` (`schichtplanLage()`,
+  `schichtplanVorschau()`, `detailSchichtplan()`), Tests in `test/schichtplan.test.js`.
+  1. **Die Daten lügen an drei Stellen** (am echten Stand gesehen): Freie Tage tragen den Titel
+     „Arbeit“ (Fehler der Kalender-App → angezeigt wird „Frei“). `schicht: null` mit `arbeitstag`
+     ist Arbeit OHNE Schichtart und bleibt „Arbeit“ — die erste Fassung schloss aus 05:40 auf
+     „Frühdienst“ und färbte den ganzen vorbelegten Januar gelb. Und eine Nachtschicht gehört
+     zum Tag ihres Beginns: „Im Dienst“ lässt sich nur an Beginn und Ende ablesen, nicht am
+     heutigen Eintrag (um 03:00 sagt der „frei“).
+  2. **Die Karte ändert sich mit der UHR, nicht mit Home Assistant.** Um 21:20 beginnt der
+     Dienst, und kein Zustand bewegt sich. `schichtplanLage().schluessel` wechselt genau an den
+     Übergängen und geht in `zustandsSignatur()` (Dashboard) und in die Signatur der
+     Schonerkarten ein. Wer eine weitere Karte baut, die von der Uhrzeit abhängt, braucht
+     dasselbe.
+  3. **Uhrzeiten aus dem TEXT der Zeitangabe** („…T21:20:00+01:00“ → 21:20), nicht umgerechnet:
+     Der Testlauf auf GitHub steht in UTC, und der Plan gilt dort, wo gearbeitet wird.
+  4. **Gestaltung:** Die Karte ist der Container — ihre eigene Form kann sie per
+     Container-Abfrage NICHT ändern, nur ihre Kinder. Deshalb liegt die Leiste auf flachen,
+     breiten Karten absolut rechts, statt in einer Hülle neben dem Text. Eine Hülle ginge auch
+     nicht: `.card > .name` (Weihnachtsschild) verlangt den Namen als direktes Kind. Alle Maße
+     der Leiste hängen an `--sp-h` (Höhe eines Tages), nie an der Breite — sonst wächst ein Tag
+     auf einer breiten Karte über den Text.
+  5. **Ansehen:** `.scratch/karten-design/schicht-probe.html` (alle Größen und Zustände,
+     `?weihnachten`, `?hell`, `?detail`) über `python3 -m http.server` aus dem Projektordner.
+     **Der einfache Server lässt den Browser alte CSS-Dateien behalten** — nach einer Änderung
+     mit `fetch(href, { cache: 'reload' })` nachladen, sonst sieht man die alte Regel und sucht
+     den Fehler in der neuen.
 - **Die Anzeige wird bewacht (seit 1.0.62) — und „hat es gehangen?“ steht jetzt irgendwo.**
   Am 2026-12-08 abends fragte Max, ob sich das Panel aufgehängt hat. Zwanzig Sekunden später
   lief alles (60 Bilder/s, Uhr aktuell, HA verbunden, kein Absturz, App seit dem Update
@@ -1947,7 +1978,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-798 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+813 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
