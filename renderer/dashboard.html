@@ -70,6 +70,11 @@
            und stand OBEN -- eine bildschirmhohe Uhr ueber der Landkarte. Unten und schmal ist
            er dieselbe Leiste wie auf jedem anderen Dashboard. -->
       <div class="unterleiste" id="unterleiste"></div>
+      <!-- Die Dashboard-Auswahl: klappt ueber der Uhr in der Unterleiste auf (siehe
+           dashboardWahlOeffnen). Wie das Detailfenster UNTER dem Bildschirmschoner. -->
+      <div class="dw-huelle" id="dwHuelle" hidden>
+        <div class="dw-fenster" id="dwFenster" role="dialog" aria-modal="true" aria-label="Dashboard wählen"></div>
+      </div>
       <!-- Das Detailfenster. Liegt UNTER dem Bildschirmschoner (9980 gegen 9990): Legt der
            sich hin, deckt er es ab, und beim Aufwachen ist es ohnehin geschlossen. -->
       <!-- Der QR-Code zur Einrichtung (Knopf unten auf der Statusseite). Wie das Detailfenster
@@ -939,11 +944,64 @@ async function unterleisteAufbauen(entry) {
 
   el.hidden = false;
   el.innerHTML = '';
-  el.appendChild(buildCard(entry.entity_id, s, type, { cols: 1, rows: 1 }, {
+  const karte = buildCard(entry.entity_id, s, type, { cols: 1, rows: 1 }, {
     editable: false, history, apiBase: API, settings: entry.settings || {}, statesById,
     namen: haNamen, callbacks: dashboardRueckrufe()
-  }));
+  });
+  el.appendChild(karte);
+  if (type === 'clock') uhrAlsTuer(karte);
 }
+
+// --- Die Uhr ist die Tuer zu den anderen Dashboards ---------------------------------------------
+//
+// Gewuenscht am 2026-12-14: Drei Wechsel-Karten belegten sechs von vierundzwanzig Feldern. Die
+// Uhr in der Unterleiste tat beim Antippen nichts -- jetzt klappt sie die Liste aller Dashboards
+// auf. Ein kleiner Hinweis rechts sagt, dass sie das kann; ohne ihn waere es ein Geheimnis.
+//
+// Nur, wenn es ueberhaupt ein zweites Dashboard gibt: Eine Tuer ins selbe Zimmer braucht niemand.
+let dwSchliessUhr = null;
+function uhrAlsTuer(karte) {
+  const ziele = DashboardRender.dashboardWahlEintraege(dashboardOrder, currentDashboardId, config && config.title,
+    [config && config.schonerDashboard]);
+  if (ziele.length < 2) return;
+  karte.classList.add('uhr-tuer');
+  karte.setAttribute('role', 'button');
+  karte.setAttribute('aria-label', 'Dashboard wählen');
+  const hinweis = document.createElement('div');
+  hinweis.className = 'uhr-tuer-hinweis';
+  hinweis.innerHTML = `${ICONS.kacheln}<span>Dashboards</span>`;
+  karte.appendChild(hinweis);
+  karte.addEventListener('click', dashboardWahlUmschalten);
+}
+function dashboardWahlOffen() { return !$('dwHuelle').hidden; }
+function dashboardWahlUmschalten() { if (dashboardWahlOffen()) dashboardWahlSchliessen(); else dashboardWahlOeffnen(); }
+function dashboardWahlOeffnen() {
+  const huelle = $('dwHuelle'), fenster = $('dwFenster');
+  fenster.innerHTML = DashboardRender.dashboardWahlHtml(
+    DashboardRender.dashboardWahlEintraege(dashboardOrder, currentDashboardId, config && config.title,
+      [config && config.schonerDashboard]));
+  // Genau ueber der Unterleiste -- gemessen, nicht geschaetzt: Ihre Hoehe haengt am Bildschirm
+  // und am Design. Ohne Unterleiste (das Fenster wird dann von aussen geoeffnet) unten am Rand.
+  const leiste = $('unterleiste').getBoundingClientRect();
+  const unten = leiste.height > 4 ? (window.innerHeight - leiste.top) : 0;
+  fenster.style.bottom = Math.round(unten + window.innerHeight * 0.012) + 'px';
+  huelle.hidden = false;
+  // Von selbst wieder zu: Eine offene Auswahl, vor der niemand mehr steht, soll nicht bis zum
+  // Bildschirmschoner auf der Wand bleiben.
+  clearTimeout(dwSchliessUhr);
+  dwSchliessUhr = setTimeout(dashboardWahlSchliessen, 20000);
+}
+function dashboardWahlSchliessen() {
+  clearTimeout(dwSchliessUhr);
+  const huelle = $('dwHuelle');
+  if (huelle) huelle.hidden = true;
+}
+$('dwHuelle').addEventListener('click', (e) => {
+  const knopf = e.target.closest('.dw-knopf');
+  dashboardWahlSchliessen();
+  // Daneben getippt: nur schliessen. Auf das aktuelle getippt: auch -- man ist ja schon da.
+  if (knopf && knopf.dataset.ziel !== currentDashboardId) navigateTo(knopf.dataset.ziel);
+});
 
 // Womit sich der letzte Aufbau begruendet hat. Aendert sich daran nichts, braucht es auch
 // keinen neuen -- und alle fuenf Sekunden fuenfundzwanzig Karten neu zu bauen waere auf einem
@@ -1975,6 +2033,14 @@ function befehleEmpfangen() {
     // auch wenn gerade der Schoner liegt, denn wer den Knopf drueckt, will es hoeren.
     if (befehl && befehl.befehl === 'bildrate') bildrateMessen(befehl.sekunden);
     if (befehl && befehl.befehl === 'zustand') zustandMelden(!!befehl.wecken);
+    // Von aussen das Dashboard wechseln oder die Auswahl oeffnen (POST /api/anzeige/dashboard).
+    // Damit laesst sich die Auswahl am Geraet pruefen, ohne davorzustehen -- und Home Assistant
+    // koennte die Wand spaeter auf ein Dashboard schalten.
+    if (befehl && befehl.befehl === 'dashboard') {
+      schonerWecken();
+      if (befehl.auswahl) dashboardWahlOeffnen();
+      else if (dashboardOrder.some(d => d.id === befehl.id)) { dashboardWahlSchliessen(); navigateTo(befehl.id); }
+    }
     if (befehl && befehl.befehl === 'anlass-ton') {
       // Der Weihnachtsmann taucht auf und ruft -- der Ruf kommt, wenn er oben ist, wie im
       // Betrieb. `stumm`, weil der Ton hier erzwungen selbst gespielt wird (sonst riefe er auf
@@ -2275,6 +2341,7 @@ function hinterDemSchonerAufraeumen() {
   // Das Detailfenster zuerst: Es liegt UNTER dem Schoner und waere beim Aufwachen sonst noch
   // offen -- mit Zahlen von gestern.
   detailSchliessen();
+  dashboardWahlSchliessen();
   // Der Verlauf dann: Er gehoert zur Tracker-Ansicht, die gleich nicht mehr aktiv ist.
   trackerVerlaufAus();
   if (currentDashboardId !== 'main') {

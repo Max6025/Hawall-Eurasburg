@@ -395,6 +395,8 @@
     vacuum: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><circle cx="11" cy="11" r="2.4" fill="currentColor" stroke="none"/><path d="M16.5 16.5L21 21"/></svg>',
     humidity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>',
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3.5v5c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5v-5L12 3z"/></svg>',
+    // Vier Kacheln: das Zeichen fuer "Dashboards" (Auswahl ueber der Uhr).
+    kacheln: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>',
     kalender: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4M16 3v4"/><path d="M8 14h3M8 17h6"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
     shieldOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3.5v5c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5v-5L12 3z" opacity="0.4"/></svg>',
@@ -792,6 +794,53 @@
     return attrs.unit_of_measurement === '%' && /feucht|humid/.test(name);
   }
 
+
+  // === Dashboard-Auswahl ueber der Uhr ===========================================================
+  //
+  // Gewuenscht am 2026-12-14 ("2 Uhr als Tuer"): Die Wechsel-Karten belegten sechs von
+  // vierundzwanzig Feldern des Hauptdashboards. Jetzt oeffnet ein Tipp auf die Uhr in der
+  // Unterleiste die Liste aller Dashboards -- die Uhr tat beim Antippen bisher nichts.
+
+  /**
+   * Die Eintraege der Auswahl: das Hauptdashboard zuerst, dann die Unterdashboards in ihrer
+   * Reihenfolge. `aktuell` ist die Kennung des gezeigten Dashboards.
+   *
+   * Das Hauptdashboard heisst in der Liste nach seinem Titel -- ausser der Titel ist noch der
+   * ab Werk ("Wall Display"): Der sagt niemandem, dass er der Weg nach Hause ist.
+   *
+   * `ohne`: Kennungen, die nicht zur Wahl stehen -- das Dashboard des Bildschirmschoners. Es ist
+   * eine Vorlage fuer den Schoner, kein Ort, an den man geht (es sei denn, man ist gerade dort).
+   */
+  function dashboardWahlEintraege(dashboards, aktuell, titel, ohne) {
+    const raus = [];
+    const gesehen = new Set();
+    const weg = new Set((Array.isArray(ohne) ? ohne : []).filter(id => id && id !== aktuell && id !== 'main'));
+    for (const d of (Array.isArray(dashboards) ? dashboards : [])) {
+      if (!d || typeof d.id !== 'string' || !d.id || gesehen.has(d.id) || weg.has(d.id)) continue;
+      gesehen.add(d.id);
+      const haupt = d.id === 'main';
+      const eigener = String((haupt ? titel : d.name) || '').trim();
+      raus.push({
+        id: d.id,
+        name: haupt ? ((eigener && eigener !== 'Wall Display') ? eigener : 'Hauptdashboard') : (eigener || 'Dashboard'),
+        art: haupt ? 'main' : ((d.type === 'tracker' || d.type === 'status') ? d.type : 'cards'),
+        aktiv: d.id === (aktuell || 'main')
+      });
+    }
+    if (!gesehen.has('main')) {
+      raus.unshift({ id: 'main', name: 'Hauptdashboard', art: 'main', aktiv: (aktuell || 'main') === 'main' });
+    }
+    return raus.sort((a, b) => (a.id === 'main' ? -1 : 0) - (b.id === 'main' ? -1 : 0));
+  }
+
+  /** Die Knoepfe der Auswahl. Die Kennung steht in data-ziel -- geklickt wird in dashboard.html. */
+  function dashboardWahlHtml(eintraege) {
+    const SYMBOL = { main: ICONS.home, cards: ICONS.kacheln, tracker: ICONS.navigate, status: ICONS.check };
+    return (eintraege || []).map(e => `
+      <button type="button" class="dw-knopf${e.aktiv ? ' dw-aktiv' : ''}" data-ziel="${esc(e.id)}"${e.aktiv ? ' aria-current="page"' : ''}>
+        <span class="dw-symbol">${SYMBOL[e.art] || ICONS.kacheln}</span><span class="dw-name">${esc(e.name)}</span>
+      </button>`).join('');
+  }
 
   // === Kalender ===================================================================================
   //
@@ -4828,6 +4877,7 @@
     sensornameDeutsch, SENSORNAMEN,
     ORT_TYPEN_WAHL, SYMBOL_HG_TYPEN,
     DETAIL_TYPEN,
+    dashboardWahlEintraege, dashboardWahlHtml,
     kalenderTermine, kalenderArt, kalenderNebensache, kalenderLage, kalenderSchluessel, kalenderVorschau,
     detailKalender, TERMIN_ARTEN,
     verlaufStunden,

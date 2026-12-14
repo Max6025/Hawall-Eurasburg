@@ -330,6 +330,22 @@ function startServer({ port, store, onConfigSaved, getLocalIps, updater, control
     res.json({ ok: true, stufe, anzeigen: anzeigeHoerer.size });
   });
 
+  // Die Anzeige auf ein Dashboard schalten oder ihre Dashboard-Auswahl oeffnen (die Liste, die
+  // sonst ein Tipp auf die Uhr aufklappt). Geht nur an die Anzeige und aendert nichts an der
+  // Einrichtung. Die Kennung wird gegen die gespeicherten Dashboards geprueft -- an die Anzeige
+  // geht nur, was es gibt.
+  app.post('/api/anzeige/dashboard', (req, res) => {
+    const b = req.body || {};
+    const bekannt = ['main', ...((store.get('dashboards') || []).map(d => d.id))];
+    const auswahl = b.auswahl === true;
+    if (!auswahl && !bekannt.includes(b.id)) return res.status(400).json({ ok: false, error: 'Dashboard nicht gefunden' });
+    const zeile = 'data: ' + JSON.stringify(auswahl ? { befehl: 'dashboard', auswahl: true } : { befehl: 'dashboard', id: b.id }) + '\n\n';
+    for (const h of anzeigeHoerer) {
+      try { h.write(zeile); } catch (e) { anzeigeHoerer.delete(h); }
+    }
+    res.json({ ok: true, anzeigen: anzeigeHoerer.size });
+  });
+
   // Derselbe Weg fuer den Weihnachtston: Der Schlitten fliegt einmal vorbei, mit Schellen.
   app.post('/api/anzeige/anlass-ton', (req, res) => {
     // Welcher Auftritt -- nur die, die einen Klang haben; alles andere wird zur Figur.
