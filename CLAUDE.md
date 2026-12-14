@@ -70,6 +70,28 @@ sehen ist, gehört dagegen ausdrücklich **nicht** hierher — das ist Sache des
 
 ## Fallstricke
 
+- **Die Uhr ist die Tür zu den anderen Dashboards (seit 1.0.70, gewünscht am 2026-12-14).** Drei
+  Wechsel-Karten belegten sechs von vierundzwanzig Feldern des Hauptdashboards. Max wählte aus
+  zwei Runden mit je fünf Skizzen „2 Uhr als Tür“: Ein Tipp auf die Uhr in der Unterleiste klappt
+  direkt darüber die Liste der Dashboards auf (`uhrAlsTuer()`, `dashboardWahlOeffnen()` in
+  `dashboard.html`; Einträge und Knöpfe als reine Funktionen `dashboardWahlEintraege()`,
+  `dashboardWahlHtml()` in `dashboard-render.js`; Tests `test/dashboardwahl.test.js`).
+  1. **Nur wo eine Uhr in der Unterleiste liegt** — bei Max allein das Hauptdashboard. Auf den
+     Unterdashboards bleibt der Zurück-Knopf der Weg; von dort geht es über das Hauptdashboard
+     weiter. Den Zurück-Knopf nicht entfernen.
+  2. **Das Dashboard des Bildschirmschoners steht nicht zur Wahl** (`config.schonerDashboard`):
+     Es ist eine Vorlage, kein Ort. Die Tür gibt es nur, wenn danach mindestens zwei Ziele
+     bleiben.
+  3. **Ein Hinweis rechts in der Leiste** („Dashboards“ mit vier Kacheln) — ohne ihn wäre es ein
+     Geheimnis, dass die Uhr etwas kann. Die Auswahl schließt sich nach 20 s von selbst, bei
+     einem Tipp daneben und hinter dem Bildschirmschoner.
+  4. **Mittig über `left`/`right` und `margin: 0 auto`**, nicht über `left: 50%` + `translate`:
+     Sonst steht nur die halbe Bildschirmbreite zur Verfügung, und vier Knöpfe brechen um.
+  5. **Von außen:** `POST /api/anzeige/dashboard` mit `{"id": "…"}` schaltet die Wand auf ein
+     Dashboard, `{"auswahl": true}` öffnet die Auswahl. Damit lässt sich am Gerät prüfen, ohne
+     davorzustehen (danach `hawallfoto`), und Home Assistant könnte die Wand umschalten.
+  6. **Bei Vorschlägen für Max:** Skizzen auf SEINEM Dashboard zeichnen (echte Karten, echte
+     Farben), nicht graue Kästen — auf die erste, abstrakte Runde kam nur „.-.“.
 - **Kalender-Karte (seit 1.0.68, gewünscht am 2026-12-12 für den Schichtplan).** Kartentyp
   `kalender` für jede Kalender-Entität aus Home Assistant — bei Max `calendar.kalender_arbeit`
   und `calendar.kalender_persoenlich` (HA Wecker, Gerät „Kalender“; Arbeit und Privat sind dort
@@ -1998,7 +2020,7 @@ das Standbild statt der Wolken.
 npm test
 ```
 
-812 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
+820 Tests über Zustandslogik, Bildschirmschoner, Innen/Außen-Erkennung, Zugangsschutz, Kartenaufbau, Akkumeldung,
 Dashboard-Austausch, die Live-Verbindung und den PowerShell-Vorspann. Electron wird dafür
 nicht gebraucht; sechs Tests werden außerhalb von Windows übersprungen.
 
